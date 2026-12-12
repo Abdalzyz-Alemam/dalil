@@ -3,7 +3,11 @@
 دليل طرمبات الوقود في **مدينة القضارف**: الزائر يشوف حالة كل طرمبة
 (بنزين/جازولين: متوفر، زحمة، صف طويل، غير متوفر، مغلقة) على قائمة
 وخريطة حية، من غير حساب. صاحب الطرمبة يحدّث حالة طرمبته من لوحته،
-والأدمن يضيف الطرمبات ويدير حسابات أصحابها.
+والأدمن يضيف الطرمبات ويدير حسابات أصحابها. وصاحب الطرمبة يقدر
+يسجل طرمبته بنفسه، لكنها بتنتظر موافقة الأدمن وما بتظهر للزوار
+قبل الاعتماد. حالة الوقود مؤكدة بتحديث صاحب الطرمبة نفسه وتظهر
+كما هي مع وقت آخر تحديث (لا انتهاء تلقائي ولا كمية ولا سجل تاريخي —
+قرار صاحب المشروع).
 
 تطبيق ويب قابل للتثبيت (PWA): بيشتغل من المتصفح، وبيتثبت على التلفون
 زي التطبيق، وواجهته بتفتح أوفلاين بعد أول زيارة.
@@ -28,6 +32,8 @@ daleeli-pwa/
 │   ├── data.js             # طبقة البيانات (demo الآن، Supabase بعدين)
 │   ├── map.js              # خريطة Leaflet وعلامات الحالات
 │   └── app.js              # التوجيه والعرض والفلاتر واللوحات
+├── tests/
+│   └── daleeli.test.mjs    # اختبارات jsdom (شوف تحت)
 ├── manifest.webmanifest
 ├── sw.js                   # Service Worker (أوفلاين للواجهة)
 ├── icons/                  # 192 + 512 + maskable
@@ -35,7 +41,7 @@ daleeli-pwa/
 ```
 
 التنقل للزوار شريط سفلي ثابت مثل التطبيقات (أيقونة واسم، يحترم
-safe-area): الرئيسية `#/` · الخريطة `#/map` · الطرمبات `#/stations` ·
+safe-area): الرئيسية `#/` · الطرمبات `#/stations` · الخريطة `#/map` ·
 عن دليلي `#/about`، والتفاصيل `#/station/:id`. الترويسة العلوية فيها
 الشعار والاسم فقط. على الشاشات الكبيرة يبقى الشريط سفلياً متمركزاً
 بعرض محدود (قرار مقصود عشان إحساس التطبيق يفضل ثابت).
@@ -108,7 +114,8 @@ python3 -m http.server 8000
 > ⚠️ دي بيانات عرض محلية في `js/data.js` والتخزين في `localStorage`
 > المتصفح — **ما حماية حقيقية**. أي زول يقدر يشوفها في الكود.
 > الحماية الفعلية بتيجي مع Supabase Auth + RLS (تحت).
-> البيانات التجريبية 8 طرمبات بأسماء عامة مكتوب عليها «تجريبية».
+> البيانات التجريبية 8 طرمبات معتمدة + واحدة قيد المراجعة وواحدة
+> مرفوضة للتجربة، كلها بأسماء عامة مكتوب عليها «تجريبية».
 
 ## ربط Supabase (الخطوة الجاية)
 
@@ -128,6 +135,8 @@ create table public.profiles (
   created_at timestamptz not null default now()
 );
 
+create type approval_status_type as enum ('approved', 'pending', 'rejected');
+
 create table public.stations (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -135,6 +144,8 @@ create table public.stations (
   lat double precision not null,
   lng double precision not null,
   owner_id uuid references public.profiles(id) on delete set null,
+  approval_status approval_status_type not null default 'pending',
+  contact text,                         -- رقم تواصل اختياري يظهر في التفاصيل
   photo_url text,                       -- رابط صورة الطرمبة في Storage
   featured boolean not null default false,   -- إعلان مميز مدفوع
   featured_until timestamptz,           -- نهاية مدة التمييز (null = بدون نهاية)
@@ -183,19 +194,46 @@ returns boolean language sql security definer stable as $$
   );
 $$;
 
--- القراءة مفتوحة للكل (الدليل عام)
-create policy "stations are public" on public.stations
-  for select using (true);
-create policy "fuel status is public" on public.fuel_status
-  for select using (true);
+-- القراءة العامة للمعتمدة فقط؛ صاحب الطرمبة يشوف طرمبته بأي حالة،
+-- والأدمن يشوف الكل (قيد المراجعة والمرفوضة في لوحته)
+create policy "approved stations are public" on public.stations
+  for select using (
+    approval_status = 'approved'
+    or owner_id = auth.uid()
+    or public.is_admin()
+  );
+create policy "fuel status of approved stations is public" on public.fuel_status
+  for select using (
+    public.is_admin()
+    or exists (
+      select 1 from public.stations s
+      where s.id = fuel_status.station_id
+        and (s.approval_status = 'approved' or s.owner_id = auth.uid())
+    )
+  );
 create policy "profiles readable by owner or admin" on public.profiles
   for select using (id = auth.uid() or public.is_admin());
 
--- الطرمبات: الأدمن فقط يضيف/يعدل/يحذف
+-- الطرمبات: الأدمن يدير الكل ويعتمد/يرفض، وصاحب الطرمبة يسجل
+-- طرمبته بنفسه (pending حتماً) ويعدّل بيانات طرمبته فقط
 create policy "admin manages stations" on public.stations
   for all using (public.is_admin()) with check (public.is_admin());
+create policy "owner registers own station pending" on public.stations
+  for insert with check (
+    owner_id = auth.uid()
+    and approval_status = 'pending'
+    and featured = false
+  );
+create policy "owner updates own station" on public.stations
+  for update using (owner_id = auth.uid())
+  with check (owner_id = auth.uid() and featured = false);
+-- ملحوظة: منع الصاحب من اعتماد نفسه أو تمييز نفسه يحتاج trigger
+-- يحفظ approval_status/featured/featured_until عند تعديل غير الأدمن،
+-- لأن RLS وحدها ما بتقارن القيم القديمة بالجديدة.
 
--- الحالة: صاحب الطرمبة لطرمبته فقط، أو الأدمن
+-- الحالة: صاحب الطرمبة لطرمبته فقط، أو الأدمن.
+-- قراءة الحالة العامة للمعتمدة فقط (عبر join ضمني في الاستعلام)،
+-- والصاحب/الأدمن يشوفوا حالة غير المعتمدة في لوحاتهم.
 create policy "owner updates own station status" on public.fuel_status
   for update using (
     public.is_admin() or exists (
@@ -205,6 +243,14 @@ create policy "owner updates own station status" on public.fuel_status
   );
 create policy "admin inserts status rows" on public.fuel_status
   for insert with check (public.is_admin());
+-- عند تسجيل الصاحب لطرمبته يحتاج صفّي حالة أوليين:
+create policy "owner inserts own status rows" on public.fuel_status
+  for insert with check (
+    exists (
+      select 1 from public.stations s
+      where s.id = fuel_status.station_id and s.owner_id = auth.uid()
+    )
+  );
 
 -- الملفات: الأدمن يدير، والمستخدم يعدل اسمه بس
 create policy "admin manages profiles" on public.profiles
@@ -246,7 +292,11 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // getStations:  supabase.from('stations').select('*, fuel_status(*)')
-//               .order('featured', { ascending: false })
+//                 .eq('approval_status', 'approved')
+//                 .order('featured', { ascending: false })
+// registerStation: insert بـ approval_status='pending' و owner_id=auth.uid()
+// setStationApproval: update approval_status (أدمن فقط بـ RLS)
+// getActivity:  fuel_status مرتبة بـ updated_at desc مع join للطرمبة
 // updateStationMarketing:
 //               supabase.from('stations')
 //                 .update({ photo_url, featured, featured_until })
@@ -265,6 +315,19 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 واختيارياً: اشتراك Realtime على جدول `fuel_status` عشان الحالات
 تتحدث عند الزوار لحظياً من غير تحديث الصفحة.
+
+## الاختبارات
+
+```bash
+npm install jsdom
+NODE_PATH=<مجلد node_modules> node tests/daleeli.test.mjs
+```
+
+السويت بتغطي: الناف السفلي وترتيبه، إخفاء الدخول، الرئيسية
+والبانر والمميزة وآخر التحديثات، البحث والفلاتر والترتيب، تبديل
+قائمة/خريطة، التفاصيل والتواصل، تسجيل صاحب الطرمبة وانتظار
+الموافقة، تحديث الوقود، موافقة/رفض الأدمن بحوار تأكيد، وإضافة
+الأدمن المعتمدة فوراً. الخريطة نفسها (Leaflet) ما بتتختبر في jsdom.
 
 ## ملحوظات
 

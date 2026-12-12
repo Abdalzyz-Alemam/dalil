@@ -21,6 +21,32 @@ function toast(msg) {
   toast._timer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
+/* حوار تأكيد داخل التطبيق بدل confirm المتصفح */
+function confirmDialog(text, yesLabel) {
+  return new Promise((resolve) => {
+    const backdrop = $('#confirmBackdrop');
+    $('#confirmText').textContent = text;
+    const yes = $('#confirmYes');
+    const no = $('#confirmNo');
+    yes.textContent = yesLabel || 'نعم، أكّد';
+    backdrop.hidden = false;
+    const done = (value) => {
+      backdrop.hidden = true;
+      yes.onclick = null; no.onclick = null; backdrop.onclick = null;
+      resolve(value);
+    };
+    yes.onclick = () => done(true);
+    no.onclick = () => done(false);
+    backdrop.onclick = (e) => { if (e.target === backdrop) done(false); };
+    no.focus();
+  });
+}
+
+function approvalBadge(st) {
+  if (!st.approvalStatus || st.approvalStatus === 'approved') return '';
+  return `<span class="badge approval-badge badge-${st.approvalStatus}">${APPROVAL_STATUSES[st.approvalStatus]}</span>`;
+}
+
 function badge(status) {
   return `<span class="badge badge-${status}">${STATUSES[status].label}</span>`;
 }
@@ -226,7 +252,7 @@ function filteredStations() {
   const hood = $('#neighborhoodFilter').value;
   const fuel = $('#fuelFilter').value;
   const status = $('#statusFilter').value;
-  return allStations.filter((st) => {
+  const list = allStations.filter((st) => {
     if (q && !st.name.includes(q) && !st.neighborhood.includes(q)) return false;
     if (hood && st.neighborhood !== hood) return false;
     if (fuel && status) {
@@ -236,6 +262,16 @@ function filteredStations() {
     if (status) return st.fuels.some((f) => f.status === status);
     return true;
   });
+  const sort = $('#sortSelect') ? $('#sortSelect').value : 'featured';
+  const byRecent = (a, b) => new Date(b.lastUpdatedAt || 0) - new Date(a.lastUpdatedAt || 0);
+  if (sort === 'recent') list.sort(byRecent);
+  else if (sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  else if (sort === 'available') {
+    list.sort((a, b) =>
+      Number(b.fuels.some((f) => f.status === 'available')) -
+      Number(a.fuels.some((f) => f.status === 'available')) || byRecent(a, b));
+  }
+  return list;
 }
 
 function stationCardHTML(st, featured) {
@@ -267,6 +303,10 @@ function renderStations() {
 }
 
 function renderHome() {
+  const recent = allStations.slice()
+    .sort((a, b) => new Date(b.lastUpdatedAt || 0) - new Date(a.lastUpdatedAt || 0))
+    .slice(0, 4);
+  $('#homeRecent').innerHTML = recent.map((st) => stationCardHTML(st, st.featuredActive)).join('');
   const featured = allStations.filter((st) => st.featuredActive);
   $('#featuredSection').hidden = featured.length === 0;
   $('#homeFeatured').innerHTML = featured.map((st) => stationCardHTML(st, true)).join('');
@@ -298,12 +338,31 @@ async function refreshStations() {
   renderHeroStats();
   renderHome();
   renderStations();
+  renderMapList();
   DaleeliMap.renderStations(allStations);
+}
+
+function renderMapList() {
+  const box = $('#mapStationList');
+  if (!box) return;
+  box.innerHTML = allStations.map((st) => stationCardHTML(st, st.featuredActive)).join('');
+  $('#mapEmpty').hidden = allStations.length > 0;
+}
+
+function setMapMode(mode) {
+  const isMap = mode === 'map';
+  $('#mapWrap').hidden = !isMap;
+  $('#mapStationList').hidden = isMap;
+  $('#mapModeBtn').classList.toggle('is-active', isMap);
+  $('#listModeBtn').classList.toggle('is-active', !isMap);
+  $('#mapModeBtn').setAttribute('aria-pressed', String(isMap));
+  $('#listModeBtn').setAttribute('aria-pressed', String(!isMap));
+  if (isMap) DaleeliMap.renderStations(allStations);
 }
 
 /* ---------- تفاصيل طرمبة ---------- */
 async function renderStationDetails(id) {
-  const st = await DaleeliDB.getStation(id);
+  const st = await DaleeliDB.getStation(id, currentUser);
   const box = $('#stationDetails');
   if (!st) {
     box.innerHTML = '<div class="card details-card"><p>الطرمبة دي ما موجودة.</p></div>';
@@ -319,7 +378,11 @@ async function renderStationDetails(id) {
         </div>
         ${badge(DaleeliMap.overallStatus(st))}
       </div>
+      ${approvalBadge(st)}
       <div class="fuel-rows">${fuelRowsHTML(st)}</div>
+      ${st.contact ? `<div class="contact-row"><span>للتواصل مع الطرمبة:</span>
+        <a class="btn btn-outline btn-sm" href="tel:${escapeHTML(st.contact.replace(/[^\d+]/g, ''))}"><span dir="ltr">${escapeHTML(st.contact)}</span></a>
+        <a class="btn btn-outline btn-sm" href="https://wa.me/${escapeHTML(st.contact.replace(/[^\d]/g, ''))}" target="_blank" rel="noopener">واتساب</a></div>` : ''}
       <div id="detailsMap" aria-label="موقع الطرمبة على الخريطة"></div>
       <div class="station-actions">
         <a class="btn btn-accent" href="${directionsURL(st)}" target="_blank" rel="noopener">الاتجاهات للطرمبة</a>
@@ -348,15 +411,23 @@ async function handleLogin(e) {
 /* ---------- لوحة صاحب الطرمبة ---------- */
 async function renderOwner() {
   if (!currentUser) { location.hash = '#/login'; return; }
-  const mine = currentUser.role === 'admin'
-    ? allStations
-    : allStations.filter((st) => st.ownerId === currentUser.id);
+  const mine = await DaleeliDB.getOwnerStations(currentUser);
+  const count = (status) => mine.filter((st) => st.approvalStatus === status).length;
+  $('#ownerSummary').innerHTML = `
+    <div class="card stat-card"><div class="stat-num">${mine.length}</div><div class="stat-label">طرمبة عندك</div></div>
+    <div class="card stat-card"><div class="stat-num">${count('approved')}</div><div class="stat-label">معتمدة وتظهر للزوار</div></div>
+    <div class="card stat-card"><div class="stat-num">${count('pending')}</div><div class="stat-label">قيد مراجعة الأدمن</div></div>
+    <div class="card stat-card"><div class="stat-num">${count('rejected')}</div><div class="stat-label">مرفوضة</div></div>`;
+  const statusOptions = Object.keys(STATUSES)
+    .map((x) => `<option value="${x}">${STATUSES[x].label}</option>`).join('');
+  $('#ownPetrolStatus').innerHTML = statusOptions;
+  $('#ownDieselStatus').innerHTML = statusOptions;
+
   const box = $('#ownerStations');
   if (!mine.length) {
-    box.innerHTML = '<div class="card owner-card"><p>ما عندك طرمبات مرتبطة بحسابك لسه. كلّم الأدمن يضيف ليك طرمبتك.</p></div>';
-    return;
-  }
-  box.innerHTML = mine.map((st) => `
+    box.innerHTML = '<div class="card owner-card"><p>ما عندك طرمبات مرتبطة بحسابك لسه. سجّل طرمبتك من النموذج تحت، وحتنتظر موافقة الأدمن قبل ما تظهر للزوار.</p></div>';
+  } else {
+    box.innerHTML = mine.map((st) => `
     <article class="card owner-card" data-station="${st.id}">
       ${stationPhotoHTML(st, 'photo-owner')}
       <div class="station-head">
@@ -364,35 +435,114 @@ async function renderOwner() {
           <h2 class="station-name">${escapeHTML(st.name)}</h2>
           <div class="station-meta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg><span>${escapeHTML(st.neighborhood)} — القضارف</span></div>
         </div>
-        ${badge(DaleeliMap.overallStatus(st))}
+        <span>${approvalBadge(st)} ${badge(DaleeliMap.overallStatus(st))}</span>
       </div>
+      ${st.approvalStatus === 'pending' ? '<p class="muted">الطرمبة دي قيد مراجعة الأدمن، ما بتظهر للزوار لسه. تقدر تحدّث حالتها من هسع.</p>' : ''}
+      ${st.approvalStatus === 'rejected' ? '<p class="muted">الطلب اترفض. عدّل بيانات الطرمبة وأرسلها تاني للمراجعة.</p>' : ''}
       ${st.fuels.map((f) => `
         <div class="status-picker">
           <h3>حالة ${FUELS[f.fuel]} <span class="fuel-updated">(آخر تحديث: ${timeAgo(f.updatedAt)})</span></h3>
           <div class="status-options" role="group" aria-label="حالة ${FUELS[f.fuel]}">
-            ${Object.keys(STATUSES).map((s) => `
-              <button type="button" class="status-option ${s === f.status ? 'is-selected' : ''}"
-                data-station="${st.id}" data-fuel="${f.fuel}" data-status="${s}">
-                ${STATUSES[s].label}
+            ${Object.keys(STATUSES).map((x) => `
+              <button type="button" class="status-option ${x === f.status ? 'is-selected' : ''}"
+                data-station="${st.id}" data-fuel="${f.fuel}" data-status="${x}">
+                ${STATUSES[x].label}
               </button>`).join('')}
           </div>
         </div>`).join('')}
+      <div class="owner-actions">
+        <button class="btn btn-outline btn-sm" type="button" data-edit-station="${st.id}">تعديل بيانات الطرمبة</button>
+        ${st.approvalStatus === 'approved' ? `<a class="btn btn-outline btn-sm" href="#/station/${st.id}">عرضها في الدليل</a>` : ''}
+      </div>
     </article>`).join('');
+  }
 
   box.querySelectorAll('.status-option').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      btn.disabled = true;
       try {
         await DaleeliDB.updateFuelStatus(
           currentUser, btn.dataset.station, btn.dataset.fuel, btn.dataset.status
         );
-        toast('تم تحديث الحالة، ظهرت للناس هسع');
+        toast('تم تأكيد الحالة، ظهرت للناس مع وقت التحديث');
         await refreshStations();
         renderOwner();
       } catch (ex) {
         toast(ex.message);
+        btn.disabled = false;
       }
     });
   });
+  box.querySelectorAll('[data-edit-station]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const st = mine.find((x) => x.id === btn.dataset.editStation);
+      if (!st) return;
+      $('#ownStationId').value = st.id;
+      $('#ownName').value = st.name;
+      $('#ownNeighborhood').value = st.neighborhood;
+      $('#ownContact').value = st.contact || '';
+      $('#ownLat').value = st.lat;
+      $('#ownLng').value = st.lng;
+      $('#ownerFormTitle').textContent = 'تعديل بيانات الطرمبة';
+      $('#ownerFormNote').textContent = st.approvalStatus === 'rejected'
+        ? 'حفظ التعديل بيرجع الطرمبة قيد مراجعة الأدمن.'
+        : 'عدّل الاسم أو الحي أو الموقع أو التواصل، واحفظ.';
+      $('#ownInitialFuels').hidden = true;
+      $('#ownSubmitBtn').textContent = 'حفظ التعديل';
+      $('#ownCancelBtn').hidden = false;
+      $('#ownerStationForm').scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+}
+
+function resetOwnerForm() {
+  const form = $('#ownerStationForm');
+  form.reset();
+  $('#ownStationId').value = '';
+  $('#ownerFormTitle').textContent = 'تسجيل طرمبة جديدة';
+  $('#ownerFormNote').textContent = 'الطرمبة الجديدة بتنتظر موافقة الأدمن، وما بتظهر للزوار قبل الاعتماد.';
+  $('#ownInitialFuels').hidden = false;
+  $('#ownSubmitBtn').textContent = 'إرسال للمراجعة';
+  $('#ownCancelBtn').hidden = true;
+  $('#ownPickWrap').hidden = true;
+  $('#ownerFormError').hidden = true;
+}
+
+async function handleOwnerStation(e) {
+  e.preventDefault();
+  const err = $('#ownerFormError');
+  err.hidden = true;
+  try {
+    const uploaded = await fileToPhotoDataURL($('#ownPhotoFile').files[0]);
+    const fields = {
+      name: $('#ownName').value,
+      neighborhood: $('#ownNeighborhood').value,
+      lat: $('#ownLat').value,
+      lng: $('#ownLng').value,
+      contact: $('#ownContact').value
+    };
+    const editingId = $('#ownStationId').value;
+    if (editingId) {
+      await DaleeliDB.updateStation(currentUser, editingId, {
+        ...fields, photo: uploaded || undefined
+      });
+      toast('تم حفظ تعديل الطرمبة');
+    } else {
+      const st = await DaleeliDB.registerStation(currentUser, {
+        ...fields,
+        petrolStatus: $('#ownPetrolStatus').value,
+        dieselStatus: $('#ownDieselStatus').value,
+        photo: uploaded
+      });
+      toast(`تم إرسال «${st.name}» للمراجعة، حتظهر بعد موافقة الأدمن`);
+    }
+    resetOwnerForm();
+    await refreshStations();
+    renderOwner();
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
 }
 
 /* ---------- لوحة الأدمن ---------- */
@@ -400,6 +550,9 @@ async function renderAdmin() {
   if (!currentUser || currentUser.role !== 'admin') { location.hash = '#/login'; return; }
   const owners = await DaleeliDB.getOwners();
   const ads = await DaleeliDB.getAllAds();
+  const everyStation = await DaleeliDB.getAllStations(currentUser);
+  const pending = everyStation.filter((st) => st.approvalStatus === 'pending');
+  const activity = await DaleeliDB.getActivity(currentUser, 12);
   const available = allStations.filter((st) => st.fuels.some((f) => f.status === 'available')).length;
 
   $('#adminStats').innerHTML = `
@@ -408,7 +561,9 @@ async function renderAdmin() {
     <div class="card stat-card"><div class="stat-num">${owners.length}</div><div class="stat-label">صاحب طرمبة</div></div>
     <div class="card stat-card"><div class="stat-num">${allStations.filter((s) => s.featuredActive).length}</div><div class="stat-label">طرمبة مميزة (إعلان)</div></div>
     <div class="card stat-card"><div class="stat-num">${ads.filter((a) => a.active).length}</div><div class="stat-label">إعلان بانر شغال</div></div>
-    <div class="card stat-card"><div class="stat-num">${new Set(allStations.map((s) => s.neighborhood)).size}</div><div class="stat-label">حي مغطى</div></div>`;
+    <div class="card stat-card"><div class="stat-num">${new Set(allStations.map((s) => s.neighborhood)).size}</div><div class="stat-label">حي مغطى</div></div>
+    <div class="card stat-card"><div class="stat-num">${pending.length}</div><div class="stat-label">طلب تسجيل ينتظر موافقتك</div></div>
+    <div class="card stat-card"><div class="stat-num">${allStations.filter((st) => st.fuels.some((f) => f.status === 'closed')).length}</div><div class="stat-label">طرمبة مغلقة هسع</div></div>`;
 
   $('#stOwner').innerHTML = owners
     .map((o) => `<option value="${o.id}">${escapeHTML(o.name)} (${escapeHTML(o.email)})</option>`)
@@ -427,8 +582,57 @@ async function renderAdmin() {
   if (allStations.some((st) => st.id === mkCurrent)) mkSelect.value = mkCurrent;
   syncMarketingForm();
 
+  const ownerNameOf = (id) => {
+    const o = owners.find((x) => x.id === id);
+    return o ? o.name : 'بدون صاحب';
+  };
+  $('#adminPending').innerHTML = pending.map((st) => `
+    <div class="admin-station">
+      <img class="admin-thumb" src="${escapeHTML(st.photo)}" alt="" loading="lazy"
+        onerror="this.onerror=null;this.src='${defaultStationPhoto(st)}'">
+      <div class="admin-station-info">
+        <strong>${escapeHTML(st.name)}</strong> ${approvalBadge(st)}
+        <small>${escapeHTML(st.neighborhood)} · الصاحب: ${escapeHTML(ownerNameOf(st.ownerId))}${st.contact ? ' · ' + escapeHTML(st.contact) : ''}</small>
+        <small>${st.fuels.map((f) => FUELS[f.fuel] + ': ' + STATUSES[f.status].label).join(' · ')}</small>
+      </div>
+      <button class="btn btn-primary btn-sm" type="button" data-approve="${st.id}">موافقة ونشر</button>
+      <button class="btn btn-danger btn-sm" type="button" data-reject="${st.id}">رفض</button>
+    </div>`).join('') || '<p class="muted">ما في طلبات معلقة. أي طرمبة يسجلها صاحبها حتظهر هنا لموافقتك.</p>';
+
+  $('#adminPending').querySelectorAll('[data-approve]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await DaleeliDB.setStationApproval(currentUser, btn.dataset.approve, 'approved');
+        toast('تمت الموافقة، الطرمبة ظهرت في الدليل');
+        await refreshStations();
+        renderAdmin();
+      } catch (ex) { toast(ex.message); }
+    });
+  });
+  $('#adminPending').querySelectorAll('[data-reject]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const st = pending.find((x) => x.id === btn.dataset.reject);
+      if (!await confirmDialog(`ترفض تسجيل «${st ? st.name : ''}»؟ صاحبها يقدر يعدّل ويرسل تاني.`, 'نعم، ارفض')) return;
+      try {
+        await DaleeliDB.setStationApproval(currentUser, btn.dataset.reject, 'rejected');
+        toast('تم رفض الطلب');
+        await refreshStations();
+        renderAdmin();
+      } catch (ex) { toast(ex.message); }
+    });
+  });
+
+  $('#adminActivity').innerHTML = activity.map((a) => `
+    <div class="activity-row">
+      <strong>${escapeHTML(a.stationName)}</strong>
+      <span>${FUELS[a.fuel]}</span>
+      ${badge(a.status)}
+      <span class="muted">أكّدها ${escapeHTML(a.ownerName)}</span>
+      <span class="when">${timeAgo(a.updatedAt)}</span>
+    </div>`).join('') || '<p class="muted">ما في تحديثات لسه.</p>';
+
   $('#ownersList').innerHTML = owners.map((o) => {
-    const owned = allStations.filter((st) => st.ownerId === o.id).length;
+    const owned = everyStation.filter((st) => st.ownerId === o.id).length;
     return `<li><strong>${escapeHTML(o.name)}</strong> — <span dir="ltr">${escapeHTML(o.email)}</span> · ${owned} طرمبة</li>`;
   }).join('') || '<li>ما في أصحاب طرمبات لسه</li>';
 
@@ -436,12 +640,12 @@ async function renderAdmin() {
     const o = owners.find((x) => x.id === id);
     return o ? o.name : 'بدون صاحب';
   };
-  $('#adminStations').innerHTML = allStations.map((st) => `
+  $('#adminStations').innerHTML = everyStation.map((st) => `
     <div class="admin-station">
       <img class="admin-thumb" src="${escapeHTML(st.photo)}" alt="" loading="lazy"
         onerror="this.onerror=null;this.src='${defaultStationPhoto(st)}'">
       <div class="admin-station-info">
-        <strong>${escapeHTML(st.name)}</strong>${st.featuredActive ? ' <span class="featured-badge featured-badge-inline">مميزة</span>' : ''}
+        <strong>${escapeHTML(st.name)}</strong>${st.featuredActive ? ' <span class="featured-badge featured-badge-inline">مميزة</span>' : ''} ${approvalBadge(st)}
         <small>${escapeHTML(st.neighborhood)} · الصاحب: ${escapeHTML(ownerName(st.ownerId))}</small>
       </div>
       ${st.fuels.map((f) => `<span>${FUELS[f.fuel]}: ${badge(f.status)}</span>`).join('')}
@@ -451,8 +655,8 @@ async function renderAdmin() {
 
   $('#adminStations').querySelectorAll('[data-delete]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const st = allStations.find((s) => s.id === btn.dataset.delete);
-      if (!confirm(`تحذف «${st ? st.name : ''}» نهائياً؟`)) return;
+      const st = everyStation.find((s) => s.id === btn.dataset.delete);
+      if (!await confirmDialog(`تحذف «${st ? st.name : ''}» نهائياً؟ ما حتقدر ترجعها.`, 'نعم، احذف')) return;
       try {
         await DaleeliDB.deleteStation(currentUser, btn.dataset.delete);
         toast('تم حذف الطرمبة');
@@ -477,7 +681,7 @@ async function renderAdmin() {
   $('#adminAds').querySelectorAll('[data-delete-ad]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const ad = ads.find((a) => a.id === btn.dataset.deleteAd);
-      if (!confirm(`تحذف إعلان «${ad ? ad.title : ''}»؟`)) return;
+      if (!await confirmDialog(`تحذف إعلان «${ad ? ad.title : ''}»؟`, 'نعم، احذف')) return;
       try {
         await DaleeliDB.deleteAd(currentUser, btn.dataset.deleteAd);
         toast('تم حذف الإعلان');
@@ -535,7 +739,8 @@ async function handleAddStation(e) {
       dieselStatus: $('#stDieselStatus').value,
       photo: uploaded || $('#stPhotoUrl').value,
       featured: $('#stFeatured').checked,
-      featuredUntil: $('#stFeaturedUntil').value || null
+      featuredUntil: $('#stFeaturedUntil').value || null,
+      contact: $('#stContact').value
     });
     toast(`تمت إضافة «${st.name}»`);
     e.target.reset();
@@ -640,7 +845,7 @@ if ('serviceWorker' in navigator) {
 /* ---------- ربط الأحداث والبدء ---------- */
 function init() {
   renderHeader();
-  ['searchInput', 'neighborhoodFilter', 'fuelFilter', 'statusFilter'].forEach((id) => {
+  ['searchInput', 'neighborhoodFilter', 'fuelFilter', 'statusFilter', 'sortSelect'].forEach((id) => {
     document.getElementById(id).addEventListener('input', renderStations);
     document.getElementById(id).addEventListener('change', renderStations);
   });
@@ -660,6 +865,32 @@ function init() {
     );
   });
 
+  $('#mapModeBtn').addEventListener('click', () => setMapMode('map'));
+  $('#listModeBtn').addEventListener('click', () => setMapMode('list'));
+  $('#ownerStationForm').addEventListener('submit', handleOwnerStation);
+  $('#ownCancelBtn').addEventListener('click', resetOwnerForm);
+  $('#ownGpsBtn').addEventListener('click', () => {
+    if (!navigator.geolocation) { toast('المتصفح ما بيدعم تحديد الموقع'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        $('#ownLat').value = pos.coords.latitude.toFixed(6);
+        $('#ownLng').value = pos.coords.longitude.toFixed(6);
+        toast('تم تحديد موقعك الحالي');
+      },
+      () => toast('ما قدرنا نحدد موقعك، فعّل إذن الموقع أو اختر من الخريطة')
+    );
+  });
+  $('#ownPickBtn').addEventListener('click', () => {
+    const wrap = $('#ownPickWrap');
+    wrap.hidden = !wrap.hidden;
+    if (!wrap.hidden) {
+      DaleeliMap.initPick((lat, lng) => {
+        $('#ownLat').value = lat.toFixed(6);
+        $('#ownLng').value = lng.toFixed(6);
+        toast('تم اختيار الموقع من الخريطة');
+      }, 'ownPickMap');
+    }
+  });
   $('#loginForm').addEventListener('submit', handleLogin);
   $('#adsForm').addEventListener('submit', handleAddAd);
   initAdCarousel();
@@ -680,7 +911,13 @@ function init() {
   });
 
   window.addEventListener('hashchange', route);
-  Promise.all([refreshStations(), refreshAds()]).then(route);
+  $('#homeRecent').innerHTML = '<div class="skeleton" aria-label="جاري التحميل"><div class="skeleton-card"></div><div class="skeleton-card"></div></div>';
+  Promise.all([refreshStations(), refreshAds()])
+    .then(route)
+    .catch(() => {
+      $('#homeRecent').innerHTML = '<p class="empty-state">حصلت مشكلة في تحميل البيانات. حدّث الصفحة وجرّب تاني.</p>';
+      route();
+    });
 }
 
 document.addEventListener('DOMContentLoaded', init);

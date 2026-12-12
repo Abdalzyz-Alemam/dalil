@@ -5,7 +5,7 @@
 */
 'use strict';
 
-const CACHE_VERSION = 'daleeli-v1';
+const CACHE_VERSION = 'daleeli-v2';
 const APP_SHELL = [
   './',
   './index.html',

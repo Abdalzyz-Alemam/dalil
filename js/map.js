@@ -9,8 +9,7 @@ const DaleeliMap = (() => {
   let mainMap = null;
   let markersLayer = null;
   let detailsMap = null;
-  let pickMap = null;
-  let pickMarker = null;
+  const pickMaps = {};
   let userMarker = null;
 
   const hasLeaflet = () => typeof L !== 'undefined';
@@ -83,7 +82,7 @@ const DaleeliMap = (() => {
     if (!initMain()) return;
     if (userMarker) userMarker.remove();
     userMarker = L.circleMarker([lat, lng], {
-      radius: 9, color: '#10243e', weight: 3, fillColor: '#e86a17', fillOpacity: 0.35
+      radius: 9, color: '#10243A', weight: 3, fillColor: '#F07818', fillOpacity: 0.35
     }).addTo(mainMap).bindPopup('موقعك الحالي');
     mainMap.setView([lat, lng], 14);
   }
@@ -104,24 +103,27 @@ const DaleeliMap = (() => {
     setTimeout(() => detailsMap && detailsMap.invalidateSize(), 60);
   }
 
-  /* خريطة اختيار موقع طرمبة جديدة في لوحة الأدمن */
-  function initPick(onPick) {
+  /* خريطة اختيار موقع (أدمن أو صاحب طرمبة) */
+  function initPick(onPick, elementId) {
     if (!hasLeaflet()) return;
-    const el = document.getElementById('pickMap');
+    const id = elementId || 'pickMap';
+    const el = document.getElementById(id);
     if (!el) return;
-    if (!pickMap) {
-      pickMap = L.map(el).setView(GEDAREF_CENTER, 13);
+    if (!pickMaps[id]) {
+      const map = L.map(el).setView(GEDAREF_CENTER, 13);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-      }).addTo(pickMap);
-      pickMap.on('click', (e) => {
-        if (pickMarker) pickMarker.remove();
-        pickMarker = L.marker(e.latlng).addTo(pickMap);
+      }).addTo(map);
+      let marker = null;
+      map.on('click', (e) => {
+        if (marker) marker.remove();
+        marker = L.marker(e.latlng).addTo(map);
         onPick(e.latlng.lat, e.latlng.lng);
       });
+      pickMaps[id] = map;
     }
-    setTimeout(() => pickMap && pickMap.invalidateSize(), 60);
+    setTimeout(() => pickMaps[id] && pickMaps[id].invalidateSize(), 60);
   }
 
   return { renderStations, focusStation, showUserLocation, initDetails, initPick, overallStatus };
