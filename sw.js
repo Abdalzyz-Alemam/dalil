@@ -1,15 +1,16 @@
 /* دليلي — Service Worker
    - واجهة التطبيق (HTML/CSS/JS/أيقونات): Cache First عشان تشتغل أوفلاين
    - بلاطات الخريطة والخطوط وLeaflet: Stale While Revalidate
-   - أي طلبات API مستقبلية (Supabase): Network Only، ما تتخزن
+   - أي طلبات Supabase: Network Only، ما تتخزن
 */
 'use strict';
 
-const CACHE_VERSION = 'daleeli-v2';
+const CACHE_VERSION = 'daleeli-v3';
 const APP_SHELL = [
   './',
   './index.html',
   './css/style.css',
+  './js/config.js',
   './js/data.js',
   './js/map.js',
   './js/app.js',
@@ -43,7 +44,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  /* طلبات Supabase المستقبلية: شبكة فقط، الحالات لازم تكون حية */
+  /* طلبات Supabase: شبكة فقط، الحالات لازم تكون حية */
   if (url.hostname.endsWith('.supabase.co')) return;
 
   const isTile = url.hostname.endsWith('tile.openstreetmap.org');

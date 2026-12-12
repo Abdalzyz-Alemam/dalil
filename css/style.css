@@ -525,3 +525,7 @@ code { background: var(--surface-2); padding: 0 6px; border-radius: 4px; font-si
 @media (min-width: 820px) {
   .filters { grid-template-columns: 2fr 1fr 1fr 1fr 1fr; }
 }
+
+/* فاصل بين الدخول وإنشاء حساب صاحب طرمبة */
+.auth-sep { border: 0; border-top: 1px solid var(--border, #dde3ea); margin: 1.25rem 0; }
+.auth-card h2 { margin: 0 0 .25rem; font-size: 1.1rem; }

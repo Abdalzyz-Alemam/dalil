@@ -85,7 +85,7 @@
       <div id="homeAvailable" class="station-list"></div>
       <p id="homeEmpty" class="empty-state" hidden>ما في طرمبة مسجلة فيها وقود متوفر هسع. شوف القائمة الكاملة، يمكن في زحمة لكن الوقود موجود.</p>
 
-      <p class="demo-note">البيانات المعروضة تجريبية للعرض. الحالات الحقيقية حتتحدث من أصحاب الطرمبات بعد ربط قاعدة البيانات.</p>
+      <p class="demo-note">الحالات مؤكدة من أصحاب الطرمبات نفسهم، وجنب كل حالة وقت آخر تحديث.</p>
     </section>
 
     <!-- ===== الخريطة ===== -->
@@ -172,7 +172,7 @@
       <p>عندك طرمبة في القضارف وعايز تضيفها، أو لقيت معلومة غلط؟ كلّمنا واتساب وبنرد عليك.</p>
       <p><a class="btn btn-accent" href="https://wa.me/249903670585?text=%D8%B3%D9%84%D8%A7%D9%85%D8%8C%20%D8%B9%D9%86%D8%AF%D9%8A%20%D8%A7%D8%B3%D8%AA%D9%81%D8%B3%D8%A7%D8%B1%20%D8%B9%D9%86%20%D8%AA%D8%B7%D8%A8%D9%8A%D9%82%20%D8%AF%D9%84%D9%8A%D9%84%D9%8A" target="_blank" rel="noopener">تواصل واتساب</a></p>
       <h2>ملحوظة عن البيانات</h2>
-      <p>النسخة البتشوفها هسع فيها بيانات تجريبية للعرض والتجربة. لما تتربط قاعدة البيانات وتتسجل الطرمبات الحقيقية في القضارف، الحالات حتكون من أصحاب الطرمبات نفسهم.</p>
+      <p>الحالات المعروضة بيأكدها أصحاب الطرمبات نفسهم من حساباتهم، وجنب كل حالة بيظهر وقت آخر تحديث عشان تعرف المعلومة جديدة ولا قديمة.</p>
       <p class="about-sign">دليلي من Ezoo-Tech، اتعمل في القضارف ولأهل القضارف.</p>
     </section>
 
@@ -190,7 +190,7 @@
         <form id="loginForm">
           <label class="field">
             <span>البريد الإلكتروني</span>
-            <input id="loginEmail" type="email" required autocomplete="username" dir="ltr" placeholder="name@daleeli.demo">
+            <input id="loginEmail" type="email" required autocomplete="username" dir="ltr" placeholder="name@example.com">
           </label>
           <label class="field">
             <span>كلمة المرور</span>
@@ -199,12 +199,25 @@
           <p id="loginError" class="form-error" hidden></p>
           <button class="btn btn-primary btn-block" type="submit">دخول</button>
         </form>
-        <div class="demo-accounts">
-          <p><strong>حسابات تجريبية</strong></p>
-          <p>الأدمن: <code dir="ltr">admin@daleeli.demo</code> / <code dir="ltr">admin123</code></p>
-          <p>صاحب طرمبة: <code dir="ltr">owner1@daleeli.demo</code> / <code dir="ltr">owner123</code></p>
-          <p class="muted">بيانات عرض فقط، ما حماية حقيقية. الحماية الفعلية مع Supabase Auth.</p>
-        </div>
+        <hr class="auth-sep">
+        <h2>عندك طرمبة؟ اعمل حساب</h2>
+        <p class="muted">اعمل حسابك بنفسك، وبعدها سجّل طرمبتك من لوحتك. الطرمبة بتظهر للزوار بعد موافقة الأدمن.</p>
+        <form id="signupForm">
+          <label class="field">
+            <span>الاسم</span>
+            <input id="signupName" type="text" required minlength="2" autocomplete="name" placeholder="اسمك أو اسم الطرمبة">
+          </label>
+          <label class="field">
+            <span>البريد الإلكتروني</span>
+            <input id="signupEmail" type="email" required autocomplete="email" dir="ltr" placeholder="name@example.com">
+          </label>
+          <label class="field">
+            <span>كلمة المرور</span>
+            <input id="signupPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="6 حروف أو أكتر">
+          </label>
+          <p id="signupError" class="form-error" hidden></p>
+          <button class="btn btn-accent btn-block" type="submit">إنشاء حساب صاحب طرمبة</button>
+        </form>
       </div>
     </section>
 
@@ -323,14 +336,15 @@
 
         <form id="addOwnerForm" class="card form-card">
           <h2>إنشاء حساب صاحب طرمبة</h2>
+          <p class="muted">الأفضل صاحب الطرمبة يعمل حسابه بنفسه من رابط الدخول. النموذج ده لو عايز تعمل الحساب ليه انت وتديه كلمة المرور.</p>
           <label class="field"><span>الاسم</span>
             <input id="owName" type="text" required placeholder="اسم صاحب الطرمبة">
           </label>
           <label class="field"><span>البريد الإلكتروني</span>
-            <input id="owEmail" type="email" required dir="ltr" placeholder="owner@daleeli.demo">
+            <input id="owEmail" type="email" required dir="ltr" placeholder="owner@example.com">
           </label>
           <label class="field"><span>كلمة المرور</span>
-            <input id="owPassword" type="text" required placeholder="كلمة مرور مؤقتة">
+            <input id="owPassword" type="password" required minlength="6" placeholder="كلمة مرور مؤقتة (6 حروف أو أكتر)">
           </label>
           <button class="btn btn-primary btn-block" type="submit">إنشاء الحساب</button>
           <h3 class="sub-title">أصحاب الطرمبات</h3>
@@ -433,6 +447,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="js/config.js"></script>
   <script src="js/data.js"></script>
   <script src="js/map.js"></script>
   <script src="js/app.js"></script>

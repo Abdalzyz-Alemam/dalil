@@ -1,10 +1,9 @@
 /* ============================================================
-   دليلي — طبقة البيانات (Demo)
+   دليلي — طبقة البيانات على Supabase (حقيقية)
    ------------------------------------------------------------
-   دي طبقة بيانات تجريبية محلية (localStorage) بشكل واجهة
-   تشبه Supabase، عشان الاستبدال بعدين يكون ساهل:
-   كل دالة هنا حتتبدل باستدعاء supabase.from(...) بنفس الاسم
-   ونفس شكل النتيجة. شوف README لخطوات الربط وسياسات RLS.
+   الاتصال عبر REST/Auth/Storage بـ fetch، والإعدادات في
+   js/config.js (رابط + مفتاح عام فقط). الحماية بسياسات RLS
+   في supabase/schema.sql. ما في بيانات تجريبية هنا.
    ============================================================ */
 'use strict';
 
@@ -28,7 +27,7 @@ const GEDAREF_CENTER = [14.0333, 35.3833];
 
 /* صورة افتراضية مولّدة محلياً (SVG) بشكل محطة وقود بسيط.
    كل طرمبة تاخد لون مظلة مختلف حسب معرّفها، فالبطاقات ما تبقى نسخ.
-   الصور الحقيقية بعدين في Supabase Storage (شوف README). */
+   الصور الحقيقية بتترفع لـ Supabase Storage. */
 const PHOTO_PALETTES = [
   { sky: '#dbe7f3', canopy: '#F07818', body: '#10243A' },
   { sky: '#e3efe6', canopy: '#168653', body: '#173a2a' },
@@ -82,8 +81,7 @@ function isAdActive(ad) {
   return isFinite(until) && until > Date.now();
 }
 
-/* صورة إعلان افتراضية مولّدة محلياً (SVG) — للبيانات التجريبية
-   ولما الأدمن ما يرفع صورة. مكتوب عليها «إعلان تجريبي» بوضوح. */
+/* صورة إعلان افتراضية مولّدة محلياً (SVG) لما الأدمن ما يرفع صورة. */
 const AD_PALETTES = [
   { bg: '#10243A', band: '#F07818', soft: '#1b3a63' },
   { bg: '#173a2a', band: '#c98a12', soft: '#1f4d38' }
@@ -103,116 +101,215 @@ function defaultAdPhoto(ad) {
     `<rect x="416" y="146" width="128" height="62" rx="8" fill="${p.soft}"/>` +
     `<rect x="432" y="226" width="96" height="16" rx="5" fill="${p.band}"/>` +
     `<path d="M568 160c34 6 46 30 40 62" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round"/>` +
-    `<text x="480" y="86" text-anchor="middle" font-family="sans-serif" font-size="40" font-weight="bold" fill="#ffffff">إعلان تجريبي</text>` +
+    `<text x="480" y="86" text-anchor="middle" font-family="sans-serif" font-size="40" font-weight="bold" fill="#ffffff">إعلان</text>` +
     `</svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
 
-const DB_KEY = 'daleeli-demo-db-v1';
-const SESSION_KEY = 'daleeli-demo-session-v1';
+/* ============================================================
+   الاتصال بـ Supabase (REST + Auth + Storage عبر fetch)
+   الإعدادات في js/config.js — رابط + مفتاح عام فقط.
+   الحماية الحقيقية بسياسات RLS في supabase/schema.sql.
+   ============================================================ */
+const SESSION_KEY = 'daleeli-supabase-session-v1';
+const PROFILE_KEY = 'daleeli-supabase-profile-v1';
 
-/* إعلانات تجريبية للبانر — أسماء عامة، ما إعلانات حقيقية */
-function seedAds(now) {
-  return [
-    { id: 'ad-1', title: 'إعلان تجريبي — محطة وقود', photo: null, link: null,
-      expiresAt: new Date(now + 30 * 86400000).toISOString(),
-      createdAt: new Date(now - 2 * 86400000).toISOString() },
-    { id: 'ad-2', title: 'إعلان تجريبي — زيوت وخدمات سيارات', photo: null, link: null,
-      expiresAt: new Date(now + 21 * 86400000).toISOString(),
-      createdAt: new Date(now - 86400000).toISOString() }
-  ];
-}
-
-/* بيانات تجريبية — أسماء عامة، ما طرمبات حقيقية */
-function seedDB() {
-  const now = Date.now();
-  const mins = (m) => new Date(now - m * 60000).toISOString();
+function sbConfig() {
+  const cfg = (typeof window !== 'undefined' && window.DALEELI_CONFIG) || {};
   return {
-    users: [
-      { id: 'u-admin', name: 'عبد العزيز (الأدمن)', email: 'admin@daleeli.demo', password: 'admin123', role: 'admin' },
-      { id: 'u-owner-1', name: 'أحمد محمد', email: 'owner1@daleeli.demo', password: 'owner123', role: 'owner' },
-      { id: 'u-owner-2', name: 'سارة خالد', email: 'owner2@daleeli.demo', password: 'owner123', role: 'owner' },
-      { id: 'u-owner-3', name: 'محمد عثمان', email: 'owner3@daleeli.demo', password: 'owner123', role: 'owner' }
-    ],
-    stations: [
-      { id: 'st-1', name: 'طرمبة النور (تجريبية)', neighborhood: 'حي النصر', lat: 14.0385, lng: 35.3902, ownerId: 'u-owner-1', photo: null, featured: true, featuredUntil: new Date(now + 14 * 86400000).toISOString() },
-      { id: 'st-2', name: 'طرمبة السلام (تجريبية)', neighborhood: 'وسط المدينة', lat: 14.0333, lng: 35.3833, ownerId: 'u-owner-1', photo: null, featured: false, featuredUntil: null },
-      { id: 'st-3', name: 'طرمبة الجامعة (تجريبية)', neighborhood: 'حي الجامعة', lat: 14.0218, lng: 35.3951, ownerId: 'u-owner-2', photo: null, featured: false, featuredUntil: null },
-      { id: 'st-4', name: 'طرمبة المطار (تجريبية)', neighborhood: 'حي المطار', lat: 14.0512, lng: 35.3688, ownerId: 'u-owner-2', photo: null, featured: false, featuredUntil: null },
-      { id: 'st-5', name: 'طرمبة ديم النور (تجريبية)', neighborhood: 'ديم النور', lat: 14.0289, lng: 35.3714, ownerId: 'u-owner-3', photo: null, featured: true, featuredUntil: new Date(now + 7 * 86400000).toISOString() },
-      { id: 'st-6', name: 'طرمبة الثورة (تجريبية)', neighborhood: 'حي الثورة', lat: 14.0447, lng: 35.4026, ownerId: 'u-owner-3', photo: null, featured: false, featuredUntil: null },
-      { id: 'st-7', name: 'طرمبة الصوفي (تجريبية)', neighborhood: 'حي الصوفي', lat: 14.0175, lng: 35.3799, ownerId: 'u-owner-1', photo: null, featured: false, featuredUntil: null },
-      { id: 'st-8', name: 'طرمبة الكرامة (تجريبية)', neighborhood: 'حي الكرامة', lat: 14.0419, lng: 35.3597, ownerId: 'u-owner-2', photo: null, featured: false, featuredUntil: null },
-      { id: 'st-9', name: 'طرمبة الرياض (تجريبية — قيد المراجعة)', neighborhood: 'حي الرياض', lat: 14.0361, lng: 35.3975, ownerId: 'u-owner-1', photo: null, featured: false, featuredUntil: null, approvalStatus: 'pending', contact: '0900000000' },
-      { id: 'st-10', name: 'طرمبة الأندلس (تجريبية — مرفوضة)', neighborhood: 'حي الأندلس', lat: 14.0244, lng: 35.3862, ownerId: 'u-owner-2', photo: null, featured: false, featuredUntil: null, approvalStatus: 'rejected', contact: null }
-    ],
-    fuelStatus: [
-      { stationId: 'st-1', fuel: 'petrol', status: 'available',   updatedAt: mins(12) },
-      { stationId: 'st-1', fuel: 'diesel', status: 'available',   updatedAt: mins(12) },
-      { stationId: 'st-2', fuel: 'petrol', status: 'crowded',     updatedAt: mins(25) },
-      { stationId: 'st-2', fuel: 'diesel', status: 'unavailable', updatedAt: mins(40) },
-      { stationId: 'st-3', fuel: 'petrol', status: 'long_queue',  updatedAt: mins(8) },
-      { stationId: 'st-3', fuel: 'diesel', status: 'available',   updatedAt: mins(8) },
-      { stationId: 'st-4', fuel: 'petrol', status: 'unavailable', updatedAt: mins(95) },
-      { stationId: 'st-4', fuel: 'diesel', status: 'crowded',     updatedAt: mins(30) },
-      { stationId: 'st-5', fuel: 'petrol', status: 'available',   updatedAt: mins(5) },
-      { stationId: 'st-5', fuel: 'diesel', status: 'long_queue',  updatedAt: mins(18) },
-      { stationId: 'st-6', fuel: 'petrol', status: 'closed',      updatedAt: mins(180) },
-      { stationId: 'st-6', fuel: 'diesel', status: 'closed',      updatedAt: mins(180) },
-      { stationId: 'st-7', fuel: 'petrol', status: 'crowded',     updatedAt: mins(15) },
-      { stationId: 'st-7', fuel: 'diesel', status: 'available',   updatedAt: mins(15) },
-      { stationId: 'st-8', fuel: 'petrol', status: 'available',   updatedAt: mins(22) },
-      { stationId: 'st-8', fuel: 'diesel', status: 'unavailable', updatedAt: mins(60) },
-      { stationId: 'st-9', fuel: 'petrol', status: 'available',   updatedAt: mins(20) },
-      { stationId: 'st-9', fuel: 'diesel', status: 'unavailable', updatedAt: mins(20) },
-      { stationId: 'st-10', fuel: 'petrol', status: 'unavailable', updatedAt: mins(240) },
-      { stationId: 'st-10', fuel: 'diesel', status: 'unavailable', updatedAt: mins(240) }
-    ],
-    ads: seedAds(now)
+    url: String(cfg.supabaseUrl || '').replace(/\/+$/, ''),
+    key: String(cfg.supabasePublishableKey || '')
   };
 }
 
-function loadDB() {
+function loadSession() {
   try {
-    const raw = localStorage.getItem(DB_KEY);
-    if (raw) {
-      const db = JSON.parse(raw);
-      /* ترحيل بيانات قديمة: حقول الصورة والتمييز اتضافت لاحقاً */
-      (db.stations || []).forEach((st) => {
-        if (!('photo' in st)) st.photo = null;
-        if (!('featured' in st)) st.featured = false;
-        if (!('featuredUntil' in st)) st.featuredUntil = null;
-        /* ترحيل: اعتماد الطرمبة والتواصل اتضافوا لاحقاً.
-           الطرمبات القديمة أضافها الأدمن، فهي معتمدة. */
-        if (!('approvalStatus' in st)) st.approvalStatus = 'approved';
-        if (!('contact' in st)) st.contact = null;
-      });
-      /* ترحيل: الإعلانات اتضافت لاحقاً */
-      if (!Array.isArray(db.ads)) db.ads = seedAds(Date.now());
-      return db;
-    }
-  } catch (e) { /* تخزين غير متاح — نرجع للبذرة */ }
-  const db = seedDB();
-  db.stations.forEach((st) => {
-    if (!('approvalStatus' in st)) st.approvalStatus = 'approved';
-    if (!('contact' in st)) st.contact = null;
-  });
-  /* تواصل تجريبي لطرمبة واحدة عشان يظهر في التفاصيل */
-  const demoContact = db.stations.find((st) => st.id === 'st-1');
-  if (demoContact) demoContact.contact = '0900000000';
-  saveDB(db);
-  return db;
+    const raw = localStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
 }
 
-function saveDB(db) {
-  try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (e) { /* تجاهل */ }
+function saveSession(session) {
+  try {
+    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch (e) { /* تجاهل */ }
 }
 
-function uid(prefix) {
-  return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function saveProfile(profile) {
+  try {
+    if (profile) localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    else localStorage.removeItem(PROFILE_KEY);
+  } catch (e) { /* تجاهل */ }
 }
 
-/* صورة مقبولة: data URL من رفع الأدمن، أو رابط http(s)، أو فاضية = افتراضية */
+/* ترجمة أخطاء Supabase لرسائل عربية واضحة */
+function sbError(status, body, fallback) {
+  const msg = (body && (body.message || body.msg || body.error_description || body.error)) || '';
+  const code = (body && body.code) || '';
+  if (code === 'PGRST205' || code === '42P01' || /Could not find the table/i.test(msg)) {
+    return new Error('قاعدة البيانات لسه ما اتجهزت. شغّل ملف supabase/schema.sql في Supabase SQL Editor أولاً، وبعدين حدّث الصفحة.');
+  }
+  if (/Invalid login credentials/i.test(msg)) {
+    return new Error('البريد أو كلمة المرور ما صحيحة');
+  }
+  if (/Email not confirmed/i.test(msg)) {
+    return new Error('بريدك لسه ما اتأكد. افتح رسالة التأكيد في بريدك، أو عطّل تأكيد البريد من إعدادات Supabase Auth.');
+  }
+  if (/already registered|already exists/i.test(msg)) {
+    return new Error('البريد ده مسجل قبل كده، سجل دخول بيه');
+  }
+  if (/Password should be at least/i.test(msg)) {
+    return new Error('كلمة المرور قصيرة، خليها 6 حروف أو أكتر');
+  }
+  if (status === 401 || status === 403) {
+    return new Error('ما عندك صلاحية للعملية دي، أو جلستك انتهت. سجل دخول من جديد.');
+  }
+  if (/row-level security/i.test(msg)) {
+    return new Error('العملية مرفوضة بسياسات الحماية. تأكد إنك صاحب الطرمبة أو الأدمن.');
+  }
+  return new Error(fallback || 'حصلت مشكلة في الاتصال بقاعدة البيانات. جرّب تاني.');
+}
+
+async function sbFetch(path, options) {
+  const { url, key } = sbConfig();
+  if (!url || !key) throw new Error('إعدادات Supabase ناقصة في js/config.js');
+  const opts = options || {};
+  const session = loadSession();
+  const headers = Object.assign({ apikey: key }, opts.headers || {});
+  if (session && session.access_token) {
+    headers.Authorization = 'Bearer ' + session.access_token;
+  }
+  if (opts.body !== undefined && !(opts.body instanceof Blob)) {
+    headers['Content-Type'] = 'application/json';
+  }
+  let res;
+  try {
+    res = await fetch(url + path, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body === undefined ? undefined
+        : (opts.body instanceof Blob ? opts.body : JSON.stringify(opts.body))
+    });
+  } catch (e) {
+    throw new Error('ما في اتصال بالإنترنت أو الخادم ما بيرد. تأكد من شبكتك وجرّب تاني.');
+  }
+  const text = await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (e) { body = null; }
+  if (!res.ok) throw sbError(res.status, body, opts.errorMessage);
+  return body;
+}
+
+function rest(path, options) {
+  return sbFetch('/rest/v1/' + path, options);
+}
+
+/* تجديد الجلسة لو قربت تنتهي */
+async function ensureFreshSession() {
+  const session = loadSession();
+  if (!session || !session.refresh_token) return session;
+  const expiresAt = session.expires_at ? session.expires_at * 1000 : 0;
+  if (expiresAt && expiresAt - Date.now() > 60000) return session;
+  try {
+    const data = await sbFetch('/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      body: { refresh_token: session.refresh_token },
+      errorMessage: 'جلستك انتهت، سجل دخول من جديد'
+    });
+    const fresh = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: data.expires_at,
+      user: data.user
+    };
+    saveSession(fresh);
+    return fresh;
+  } catch (e) {
+    saveSession(null);
+    saveProfile(null);
+    return null;
+  }
+}
+
+async function fetchProfile(userId, email) {
+  const rows = await rest(
+    'profiles?select=id,name,email,role&id=eq.' + encodeURIComponent(userId) + '&limit=1'
+  );
+  if (rows && rows[0]) {
+    const profile = {
+      id: rows[0].id,
+      name: rows[0].name,
+      email: rows[0].email || email || '',
+      role: rows[0].role
+    };
+    saveProfile(profile);
+    return profile;
+  }
+  /* profile لسه ما اتعمل (trigger ما اشتغل أو SQL ما اتنفذ) */
+  throw new Error('حسابك موجود لكن ملفك في قاعدة البيانات ما جاهز. تأكد إن ملف supabase/schema.sql اتنفذ، وبعدين سجل دخول من جديد.');
+}
+
+async function storeAuthSession(data) {
+  const session = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: data.expires_at,
+    user: data.user
+  };
+  saveSession(session);
+  return fetchProfile(data.user.id, data.user.email);
+}
+
+/* ---------- تحويل صفوف قاعدة البيانات لشكل التطبيق ---------- */
+function mapStation(row) {
+  const fuels = (row.fuel_status || [])
+    .map((f) => ({
+      stationId: row.id,
+      fuel: f.fuel,
+      status: f.status,
+      updatedAt: f.updated_at
+    }))
+    .sort((a, b) => a.fuel.localeCompare(b.fuel));
+  const station = {
+    id: row.id,
+    name: row.name,
+    neighborhood: row.neighborhood,
+    lat: row.lat,
+    lng: row.lng,
+    ownerId: row.owner_id,
+    approvalStatus: row.approval_status || 'pending',
+    contact: row.contact || null,
+    photo: row.photo_url || null,
+    featured: Boolean(row.featured),
+    featuredUntil: row.featured_until || null,
+    createdAt: row.created_at,
+    fuels,
+    lastUpdatedAt: fuels.reduce((max, f) => (f.updatedAt > max ? f.updatedAt : max), '')
+  };
+  station.hasCustomPhoto = Boolean(station.photo);
+  station.photo = station.photo || defaultStationPhoto(station);
+  station.featuredActive = isFeaturedActive(station);
+  return station;
+}
+
+function mapAd(row) {
+  const ad = {
+    id: row.id,
+    title: row.title,
+    photo: row.photo_url || null,
+    link: row.link || null,
+    expiresAt: row.expires_at || null,
+    createdAt: row.created_at
+  };
+  ad.active = isAdActive(ad);
+  ad.photo = ad.photo || defaultAdPhoto(ad);
+  return ad;
+}
+
+const STATION_SELECT = 'stations?select=*,fuel_status(*)';
+
+/* ---------- الصور: رفع لـ Storage أو رابط جاهز ---------- */
 function cleanPhoto(photo) {
   const value = String(photo || '').trim();
   if (!value) return null;
@@ -221,7 +318,39 @@ function cleanPhoto(photo) {
   throw new Error('الصورة لازم تكون ملف صورة أو رابط يبدأ بـ http');
 }
 
-/* وجهة ضغط الإعلان: رابط http(s)، أو رقم واتساب يتحول لرابط wa.me */
+function dataURLToBlob(dataURL) {
+  const [meta, base64] = dataURL.split(',');
+  const type = (meta.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+async function uploadPhoto(user, bucket, dataURL) {
+  await ensureFreshSession();
+  const blob = dataURLToBlob(dataURL);
+  const ext = (blob.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+  const path = user.id + '/' + Date.now().toString(36) + '-' +
+    Math.random().toString(36).slice(2, 8) + '.' + ext;
+  await sbFetch('/storage/v1/object/' + bucket + '/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': blob.type, 'x-upsert': 'true' },
+    body: blob,
+    errorMessage: 'رفع الصورة فشل. تأكد إن حاويات التخزين اتعملت بملف schema.sql.'
+  });
+  return sbConfig().url + '/storage/v1/object/public/' + bucket + '/' + path;
+}
+
+/* undefined = خلي الصورة زي ما هي، '' = احذفها، data URL = ارفعها، رابط = استخدمه */
+async function resolvePhoto(user, bucket, photo) {
+  if (photo === undefined) return undefined;
+  const clean = cleanPhoto(photo);
+  if (!clean) return null;
+  if (clean.startsWith('data:')) return uploadPhoto(user, bucket, clean);
+  return clean;
+}
+
 function cleanAdLink(link) {
   const value = String(link || '').trim();
   if (!value) return null;
@@ -233,8 +362,6 @@ function cleanAdLink(link) {
   throw new Error('وجهة الإعلان لازم تكون رابط يبدأ بـ http أو رقم واتساب');
 }
 
-/* حالة اعتماد الطرمبة: الأدمن يضيف معتمدة فوراً،
-   وتسجيل صاحب الطرمبة ينتظر موافقة الأدمن. */
 const APPROVAL_STATUSES = {
   approved: 'معتمدة',
   pending: 'قيد المراجعة',
@@ -264,314 +391,340 @@ function validateStationFields({ name, neighborhood, lat, lng }) {
   return clean;
 }
 
-function decorateStation(db, st, order) {
-  return {
-    ...st,
-    _order: order,
-    approvalStatus: st.approvalStatus || 'approved',
-    contact: st.contact || null,
-    photo: st.photo || defaultStationPhoto(st),
-    hasCustomPhoto: Boolean(st.photo),
-    featuredActive: isFeaturedActive(st),
-    fuels: db.fuelStatus
-      .filter((f) => f.stationId === st.id)
-      .sort((a, b) => a.fuel.localeCompare(b.fuel)),
-    lastUpdatedAt: db.fuelStatus
-      .filter((f) => f.stationId === st.id)
-      .reduce((max, f) => (f.updatedAt > max ? f.updatedAt : max), '')
-  };
+async function insertFuelRows(stationId, petrolStatus, dieselStatus) {
+  await rest('fuel_status', {
+    method: 'POST',
+    headers: { Prefer: 'return=minimal' },
+    body: [
+      { station_id: stationId, fuel: 'petrol', status: petrolStatus || 'unavailable' },
+      { station_id: stationId, fuel: 'diesel', status: dieselStatus || 'unavailable' }
+    ]
+  });
 }
 
 /* ============================================================
-   واجهة البيانات — نفس الأسماء الحتستخدم مع Supabase
+   واجهة البيانات — نفس أسماء النسخة التجريبية، على Supabase
    ============================================================ */
 const DaleeliDB = {
 
-  /* الطرمبات العامة: المعتمدة فقط. غير المعتمدة ما بتظهر للزوار.
-     المميزة أولاً، وبعدها ترتيب الإدخال. */
+  /* الطرمبات العامة: المعتمدة فقط (RLS بتحجب غيرها أصلاً) */
   async getStations() {
-    const db = loadDB();
-    return db.stations
-      .map((st, i) => decorateStation(db, st, i))
-      .filter((st) => st.approvalStatus === 'approved')
-      .sort((a, b) =>
-        (Number(b.featuredActive) - Number(a.featuredActive)) || (a._order - b._order))
-      .map(({ _order, ...st }) => st);
+    await ensureFreshSession();
+    const rows = await rest(STATION_SELECT + '&approval_status=eq.approved&order=created_at.asc');
+    return rows.map(mapStation)
+      .sort((a, b) => Number(b.featuredActive) - Number(a.featuredActive));
   },
 
-  /* كل الطرمبات للأدمن، شاملة قيد المراجعة والمرفوضة */
   async getAllStations(user) {
     if (!user || user.role !== 'admin') throw new Error('كل الطرمبات للأدمن فقط');
-    const db = loadDB();
-    return db.stations
-      .map((st, i) => decorateStation(db, st, i))
-      .sort((a, b) => a._order - b._order)
-      .map(({ _order, ...st }) => st);
+    await ensureFreshSession();
+    const rows = await rest(STATION_SELECT + '&order=created_at.asc');
+    return rows.map(mapStation);
   },
 
-  /* طرمبات صاحب الحساب بكل حالات اعتمادها */
   async getOwnerStations(user) {
     if (!user) throw new Error('لازم تسجل دخول أول');
-    const db = loadDB();
-    return db.stations
-      .map((st, i) => decorateStation(db, st, i))
-      .filter((st) => user.role === 'admin' || st.ownerId === user.id)
-      .sort((a, b) => a._order - b._order)
-      .map(({ _order, ...st }) => st);
+    await ensureFreshSession();
+    const filter = user.role === 'admin' ? '' : '&owner_id=eq.' + encodeURIComponent(user.id);
+    const rows = await rest(STATION_SELECT + filter + '&order=created_at.asc');
+    return rows.map(mapStation);
   },
 
   async getStation(id, user) {
-    const db = loadDB();
-    const index = db.stations.findIndex((s) => s.id === id);
-    if (index < 0) return null;
-    const st = decorateStation(db, db.stations[index], index);
-    const { _order, ...clean } = st;
-    if (clean.approvalStatus === 'approved') return clean;
-    /* غير المعتمدة يشوفها صاحبها والأدمن بس */
-    if (user && (user.role === 'admin' || clean.ownerId === user.id)) return clean;
+    await ensureFreshSession();
+    const rows = await rest(STATION_SELECT + '&id=eq.' + encodeURIComponent(id) + '&limit=1');
+    if (!rows || !rows[0]) return null;
+    const station = mapStation(rows[0]);
+    if (station.approvalStatus === 'approved') return station;
+    if (user && (user.role === 'admin' || station.ownerId === user.id)) return station;
     return null;
   },
 
   async getNeighborhoods() {
-    const db = loadDB();
-    return [...new Set(db.stations
-      .filter((s) => (s.approvalStatus || 'approved') === 'approved')
-      .map((s) => s.neighborhood))].sort();
+    const stations = await this.getStations();
+    return [...new Set(stations.map((s) => s.neighborhood))].sort();
   },
 
-  /* تحديث حالة وقود — صاحب الطرمبة لطرمبته فقط، أو الأدمن */
   async updateFuelStatus(user, stationId, fuel, status) {
     if (!user) throw new Error('لازم تسجل دخول أول');
     if (!STATUSES[status]) throw new Error('حالة غير معروفة');
     if (!FUELS[fuel]) throw new Error('نوع وقود غير معروف');
-    const db = loadDB();
-    const station = db.stations.find((s) => s.id === stationId);
-    if (!station) throw new Error('الطرمبة ما موجودة');
-    if (user.role !== 'admin' && station.ownerId !== user.id) {
-      throw new Error('ما عندك صلاحية تعدّل طرمبة ما حقتك');
-    }
-    const row = db.fuelStatus.find((f) => f.stationId === stationId && f.fuel === fuel);
-    const updatedAt = new Date().toISOString();
-    if (row) { row.status = status; row.updatedAt = updatedAt; }
-    else db.fuelStatus.push({ stationId, fuel, status, updatedAt });
-    saveDB(db);
-    return { stationId, fuel, status, updatedAt };
+    await ensureFreshSession();
+    const rows = await rest('fuel_status?on_conflict=station_id,fuel', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: [{ station_id: stationId, fuel, status }]
+    });
+    const row = rows && rows[0];
+    return {
+      stationId, fuel, status,
+      updatedAt: row ? row.updated_at : new Date().toISOString()
+    };
   },
 
-  /* الأدمن فقط */
+  /* الأدمن يضيف طرمبة معتمدة فوراً */
   async addStation(user, { name, neighborhood, lat, lng, ownerId, petrolStatus, dieselStatus, photo, featured, featuredUntil, contact }) {
     if (!user || user.role !== 'admin') throw new Error('الإضافة للأدمن فقط');
-    const db = loadDB();
+    await ensureFreshSession();
     const fields = validateStationFields({ name, neighborhood, lat, lng });
-    const station = {
-      id: uid('st'), ...fields, ownerId,
-      /* إضافة الأدمن معتمدة فوراً */
-      approvalStatus: 'approved',
-      contact: cleanContact(contact),
-      photo: cleanPhoto(photo),
-      featured: Boolean(featured),
-      featuredUntil: featured && featuredUntil ? new Date(featuredUntil).toISOString() : null
-    };
-    db.stations.push(station);
-    const updatedAt = new Date().toISOString();
-    db.fuelStatus.push(
-      { stationId: station.id, fuel: 'petrol', status: petrolStatus || 'unavailable', updatedAt },
-      { stationId: station.id, fuel: 'diesel', status: dieselStatus || 'unavailable', updatedAt }
-    );
-    saveDB(db);
+    const photoUrl = await resolvePhoto(user, 'station-photos', photo);
+    const rows = await rest('stations', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: [{
+        ...fields,
+        owner_id: ownerId || null,
+        approval_status: 'approved',
+        contact: cleanContact(contact),
+        photo_url: photoUrl || null,
+        featured: Boolean(featured),
+        featured_until: featured && featuredUntil ? new Date(featuredUntil).toISOString() : null
+      }]
+    });
+    const station = mapStation({ ...rows[0], fuel_status: [] });
+    await insertFuelRows(station.id, petrolStatus, dieselStatus);
     return station;
   },
 
-  /* صاحب الطرمبة يسجل طرمبته بنفسه: بتنتظر موافقة الأدمن
-     وما بتظهر للعامة قبل الاعتماد. */
+  /* صاحب الطرمبة يسجل طرمبته: pending لحد موافقة الأدمن */
   async registerStation(user, { name, neighborhood, lat, lng, petrolStatus, dieselStatus, photo, contact }) {
     if (!user || user.role !== 'owner') throw new Error('تسجيل الطرمبة لأصحاب الطرمبات فقط');
+    await ensureFreshSession();
     const fields = validateStationFields({ name, neighborhood, lat, lng });
-    const db = loadDB();
-    const station = {
-      id: uid('st'), ...fields, ownerId: user.id,
-      approvalStatus: 'pending',
-      contact: cleanContact(contact),
-      photo: cleanPhoto(photo),
-      featured: false, featuredUntil: null
-    };
-    db.stations.push(station);
-    const updatedAt = new Date().toISOString();
-    db.fuelStatus.push(
-      { stationId: station.id, fuel: 'petrol', status: petrolStatus || 'unavailable', updatedAt },
-      { stationId: station.id, fuel: 'diesel', status: dieselStatus || 'unavailable', updatedAt }
-    );
-    saveDB(db);
+    const photoUrl = await resolvePhoto(user, 'station-photos', photo);
+    const rows = await rest('stations', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: [{
+        ...fields,
+        owner_id: user.id,
+        approval_status: 'pending',
+        contact: cleanContact(contact),
+        photo_url: photoUrl || null,
+        featured: false,
+        featured_until: null
+      }]
+    });
+    const station = mapStation({ ...rows[0], fuel_status: [] });
+    await insertFuelRows(station.id, petrolStatus, dieselStatus);
     return station;
   },
 
-  /* تعديل طرمبة: صاحبها لطرمبته، أو الأدمن لأي طرمبة.
-     تعديل المرفوضة بيرجعها قيد المراجعة. التمييز للأدمن فقط. */
-  async updateStation(user, stationId, { name, neighborhood, lat, lng, photo, contact }) {
+  async updateStation(user, stationId, { name, neighborhood, lat, lng, photo, contact, approvalStatus }) {
     if (!user) throw new Error('لازم تسجل دخول أول');
-    const db = loadDB();
-    const station = db.stations.find((s) => s.id === stationId);
-    if (!station) throw new Error('الطرمبة ما موجودة');
-    if (user.role !== 'admin' && station.ownerId !== user.id) {
-      throw new Error('ما عندك صلاحية تعدّل طرمبة ما حقتك');
-    }
-    Object.assign(station, validateStationFields({ name, neighborhood, lat, lng }));
-    if (photo !== undefined) station.photo = cleanPhoto(photo);
-    if (contact !== undefined) station.contact = cleanContact(contact);
-    if (user.role !== 'admin' && station.approvalStatus === 'rejected') {
-      station.approvalStatus = 'pending';
-    }
-    saveDB(db);
-    return station;
+    await ensureFreshSession();
+    const fields = validateStationFields({ name, neighborhood, lat, lng });
+    const patch = { ...fields };
+    if (contact !== undefined) patch.contact = cleanContact(contact);
+    const photoUrl = await resolvePhoto(user, 'station-photos', photo);
+    if (photoUrl !== undefined) patch.photo_url = photoUrl;
+    /* تعديل المرفوضة بيرجعها للمراجعة (التريغر بيسمح بالانتقال ده بس) */
+    if (approvalStatus === 'pending') patch.approval_status = 'pending';
+    const rows = await rest('stations?id=eq.' + encodeURIComponent(stationId), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: patch
+    });
+    if (!rows || !rows[0]) throw new Error('ما قدرنا نعدّل الطرمبة، تأكد من صلاحيتك');
+    return mapStation({ ...rows[0], fuel_status: [] });
   },
 
-  /* الأدمن يوافق أو يرفض تسجيل طرمبة */
   async setStationApproval(user, stationId, approvalStatus) {
     if (!user || user.role !== 'admin') throw new Error('الاعتماد للأدمن فقط');
     if (!APPROVAL_STATUSES[approvalStatus]) throw new Error('حالة اعتماد غير معروفة');
-    const db = loadDB();
-    const station = db.stations.find((s) => s.id === stationId);
-    if (!station) throw new Error('الطرمبة ما موجودة');
-    station.approvalStatus = approvalStatus;
-    saveDB(db);
-    return station;
+    await ensureFreshSession();
+    const rows = await rest('stations?id=eq.' + encodeURIComponent(stationId), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: { approval_status: approvalStatus }
+    });
+    if (!rows || !rows[0]) throw new Error('الطرمبة ما موجودة');
+    return mapStation({ ...rows[0], fuel_status: [] });
   },
 
-  /* نشاط آخر تحديثات الوقود للأدمن (من الحالة الحالية، بلا سجل تاريخي) */
   async getActivity(user, limit) {
     if (!user || user.role !== 'admin') throw new Error('النشاط للأدمن فقط');
-    const db = loadDB();
-    const stationById = Object.fromEntries(db.stations.map((s) => [s.id, s]));
-    const userById = Object.fromEntries(db.users.map((u) => [u.id, u]));
-    return db.fuelStatus
-      .slice()
-      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-      .slice(0, limit || 12)
-      .map((f) => ({
-        ...f,
-        stationName: stationById[f.stationId] ? stationById[f.stationId].name : 'طرمبة محذوفة',
-        ownerName: stationById[f.stationId] && userById[stationById[f.stationId].ownerId]
-          ? userById[stationById[f.stationId].ownerId].name : 'بدون صاحب'
-      }));
+    await ensureFreshSession();
+    const [rows, owners] = await Promise.all([
+      rest('fuel_status?select=station_id,fuel,status,updated_at,stations(name,owner_id)' +
+        '&order=updated_at.desc&limit=' + (limit || 12)),
+      this.getOwners()
+    ]);
+    const ownerById = Object.fromEntries(owners.map((o) => [o.id, o]));
+    return rows.map((f) => ({
+      stationId: f.station_id,
+      fuel: f.fuel,
+      status: f.status,
+      updatedAt: f.updated_at,
+      stationName: f.stations ? f.stations.name : 'طرمبة محذوفة',
+      ownerName: f.stations && ownerById[f.stations.owner_id]
+        ? ownerById[f.stations.owner_id].name : 'بدون صاحب'
+    }));
   },
 
-  /* الأدمن فقط: صورة الطرمبة والتمييز الإعلاني (مكان قابل للبيع) */
   async updateStationMarketing(user, stationId, { photo, featured, featuredUntil }) {
     if (!user || user.role !== 'admin') throw new Error('الصورة والتمييز للأدمن فقط');
-    const db = loadDB();
-    const station = db.stations.find((s) => s.id === stationId);
-    if (!station) throw new Error('الطرمبة ما موجودة');
-    if (photo !== undefined) station.photo = cleanPhoto(photo);
-    if (featured !== undefined) station.featured = Boolean(featured);
-    station.featuredUntil = station.featured && featuredUntil
+    await ensureFreshSession();
+    const patch = {};
+    const photoUrl = await resolvePhoto(user, 'station-photos', photo);
+    if (photoUrl !== undefined) patch.photo_url = photoUrl;
+    if (featured !== undefined) patch.featured = Boolean(featured);
+    patch.featured_until = patch.featured && featuredUntil
       ? new Date(featuredUntil).toISOString()
       : null;
-    saveDB(db);
-    return station;
+    const rows = await rest('stations?id=eq.' + encodeURIComponent(stationId), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: patch
+    });
+    if (!rows || !rows[0]) throw new Error('الطرمبة ما موجودة');
+    return mapStation({ ...rows[0], fuel_status: [] });
   },
 
   async deleteStation(user, stationId) {
     if (!user || user.role !== 'admin') throw new Error('الحذف للأدمن فقط');
-    const db = loadDB();
-    db.stations = db.stations.filter((s) => s.id !== stationId);
-    db.fuelStatus = db.fuelStatus.filter((f) => f.stationId !== stationId);
-    saveDB(db);
+    await ensureFreshSession();
+    await rest('stations?id=eq.' + encodeURIComponent(stationId), {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' }
+    });
   },
 
   /* ---------- إعلانات البانر ---------- */
-
-  /* الإعلانات النشطة بس، الأحدث أولاً — المنتهي بيختفي براه.
-     photo دايماً موجودة: صورة الأدمن أو الافتراضية المولّدة. */
   async getAds() {
-    const db = loadDB();
-    return (db.ads || [])
-      .filter(isAdActive)
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-      .map((ad) => ({ ...ad, photo: ad.photo || defaultAdPhoto(ad), active: true }));
+    await ensureFreshSession();
+    const rows = await rest('ads?select=*&order=created_at.desc');
+    return rows.map(mapAd).filter((ad) => ad.active);
   },
 
-  /* كل الإعلانات للأدمن، شاملة المنتهية مع علامة active */
   async getAllAds() {
-    const db = loadDB();
-    return (db.ads || [])
-      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-      .map((ad) => ({ ...ad, photo: ad.photo || defaultAdPhoto(ad), active: isAdActive(ad) }));
+    await ensureFreshSession();
+    const rows = await rest('ads?select=*&order=created_at.desc');
+    return rows.map(mapAd);
   },
 
-  /* الأدمن فقط */
   async addAd(user, { title, photo, link, expiresAt }) {
     if (!user || user.role !== 'admin') throw new Error('إضافة الإعلانات للأدمن فقط');
     const cleanTitle = String(title || '').trim();
     if (!cleanTitle) throw new Error('عنوان الإعلان مطلوب');
-    const db = loadDB();
-    if (!Array.isArray(db.ads)) db.ads = [];
-    const ad = {
-      id: uid('ad'),
-      title: cleanTitle,
-      photo: cleanPhoto(photo),
-      link: cleanAdLink(link),
-      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-      createdAt: new Date().toISOString()
-    };
-    if (ad.expiresAt && !isFinite(new Date(ad.expiresAt).getTime())) {
+    await ensureFreshSession();
+    const photoUrl = await resolvePhoto(user, 'ad-photos', photo);
+    const expires = expiresAt ? new Date(expiresAt).toISOString() : null;
+    if (expires && !isFinite(new Date(expires).getTime())) {
       throw new Error('تاريخ الانتهاء ما صحيح');
     }
-    db.ads.push(ad);
-    saveDB(db);
-    return ad;
+    const rows = await rest('ads', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: [{
+        title: cleanTitle,
+        photo_url: photoUrl || null,
+        link: cleanAdLink(link),
+        expires_at: expires
+      }]
+    });
+    return mapAd(rows[0]);
   },
 
   async deleteAd(user, adId) {
     if (!user || user.role !== 'admin') throw new Error('حذف الإعلانات للأدمن فقط');
-    const db = loadDB();
-    db.ads = (db.ads || []).filter((a) => a.id !== adId);
-    saveDB(db);
+    await ensureFreshSession();
+    await rest('ads?id=eq.' + encodeURIComponent(adId), {
+      method: 'DELETE',
+      headers: { Prefer: 'return=minimal' }
+    });
   },
 
   async getOwners() {
-    const db = loadDB();
-    return db.users
-      .filter((u) => u.role === 'owner')
-      .map(({ password, ...safe }) => safe);
+    await ensureFreshSession();
+    const rows = await rest('profiles?select=id,name,email,role&role=eq.owner&order=created_at.asc');
+    return rows.map((o) => ({ id: o.id, name: o.name, email: o.email || '', role: o.role }));
   },
 
+  /* إنشاء حساب صاحب من لوحة الأدمن عبر Auth signup.
+     الجلسة الراجعة بتتتجاهل عشان جلسة الأدمن ما تتغير.
+     الأفضل دايماً: الصاحب يعمل حسابه بنفسه من #/login. */
   async addOwner(user, { name, email, password }) {
     if (!user || user.role !== 'admin') throw new Error('إنشاء الحسابات للأدمن فقط');
-    const db = loadDB();
-    const cleanEmail = email.trim().toLowerCase();
-    if (db.users.some((u) => u.email === cleanEmail)) throw new Error('البريد ده مسجل قبل كده');
-    const owner = { id: uid('u-owner'), name: name.trim(), email: cleanEmail, password, role: 'owner' };
-    db.users.push(owner);
-    saveDB(db);
-    const { password: _pw, ...safe } = owner;
-    return safe;
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new Error('اسم صاحب الطرمبة مطلوب');
+    const adminSession = loadSession();
+    const data = await sbFetch('/auth/v1/signup', {
+      method: 'POST',
+      body: { email: cleanEmail, password, data: { name: cleanName } },
+      errorMessage: 'إنشاء الحساب فشل. خلي صاحب الطرمبة يعمل حسابه بنفسه من رابط الدخول.'
+    });
+    saveSession(adminSession);
+    const newUser = data.user || data;
+    return { id: newUser.id, name: cleanName, email: cleanEmail, role: 'owner' };
   },
 
-  /* دخول تجريبي — الحقيقي حيكون Supabase Auth */
+  /* ---------- الحسابات والجلسة ---------- */
   async login(email, password) {
-    const db = loadDB();
-    const user = db.users.find(
-      (u) => u.email === email.trim().toLowerCase() && u.password === password
-    );
-    if (!user) throw new Error('البريد أو كلمة المرور ما صحيحة');
-    const { password: _pw, ...safe } = user;
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify(safe)); } catch (e) { /* تجاهل */ }
-    return safe;
+    const data = await sbFetch('/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      body: { email: String(email || '').trim().toLowerCase(), password }
+    });
+    return storeAuthSession(data);
   },
 
-  logout() {
-    try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* تجاهل */ }
+  /* إنشاء حساب صاحب طرمبة جديد من #/login.
+     لو تأكيد البريد مفعّل، بيرجع needsConfirmation بدون جلسة. */
+  async signup(name, email, password) {
+    const cleanName = String(name || '').trim();
+    if (cleanName.length < 2) throw new Error('اكتب اسمك كاملاً');
+    const data = await sbFetch('/auth/v1/signup', {
+      method: 'POST',
+      body: {
+        email: String(email || '').trim().toLowerCase(),
+        password,
+        data: { name: cleanName }
+      }
+    });
+    if (data.access_token && data.user) {
+      return { user: await storeAuthSession(data), needsConfirmation: false };
+    }
+    return { user: null, needsConfirmation: true };
+  },
+
+  async logout() {
+    const session = loadSession();
+    saveSession(null);
+    saveProfile(null);
+    if (session && session.access_token) {
+      try {
+        const { url, key } = sbConfig();
+        await fetch(url + '/auth/v1/logout', {
+          method: 'POST',
+          headers: { apikey: key, Authorization: 'Bearer ' + session.access_token }
+        });
+      } catch (e) { /* الخروج المحلي كفاية */ }
+    }
   },
 
   currentUser() {
+    if (!loadSession()) return null;
     try {
-      const raw = localStorage.getItem(SESSION_KEY);
+      const raw = localStorage.getItem(PROFILE_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
+  },
+
+  /* استعادة الجلسة عند فتح التطبيق: تجديد + تحديث الملف من الخادم */
+  async restoreSession() {
+    const session = await ensureFreshSession();
+    if (!session || !session.user) return null;
+    try {
+      return await fetchProfile(session.user.id, session.user.email);
+    } catch (e) {
+      /* الشبكة واقعة: نستخدم الملف المحفوظ مؤقتاً */
+      return this.currentUser();
+    }
   }
 };
 
-/* وقت نسبي بالعربي: «قبل ١٢ دقيقة» بصيغة بسيطة */
+/* وقت نسبي بالعربي: «قبل 12 دقيقة» بصيغة بسيطة */
 function timeAgo(iso) {
   const diffMin = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   if (diffMin < 1) return 'هسع';

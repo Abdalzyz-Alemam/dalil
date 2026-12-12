@@ -10,7 +10,7 @@ const $ = (sel) => document.querySelector(sel);
 
 let allStations = [];
 let allAds = [];
-let currentUser = DaleeliDB.currentUser();
+let currentUser = null; /* بتتعبى من restoreSession عند البدء */
 
 /* ---------- أدوات عرض ---------- */
 function toast(msg) {
@@ -76,7 +76,7 @@ function stationPhotoHTML(st, extraClass) {
     </div>`;
 }
 
-/* قراءة صورة مرفوعة وتصغيرها قبل الحفظ، عشان localStorage ما يمتلئ */
+/* قراءة صورة مرفوعة وتصغيرها قبل الرفع لـ Supabase Storage */
 function fileToPhotoDataURL(file) {
   return new Promise((resolve, reject) => {
     if (!file) { resolve(''); return; }
@@ -117,8 +117,8 @@ function renderHeader() {
       <a class="btn btn-quiet btn-sm" href="${panel}">${panelLabel}</a>
       <button id="logoutBtn" class="btn btn-quiet btn-sm" type="button">خروج</button>
     </span>`;
-  $('#logoutBtn').addEventListener('click', () => {
-    DaleeliDB.logout();
+  $('#logoutBtn').addEventListener('click', async () => {
+    await DaleeliDB.logout();
     currentUser = null;
     renderHeader();
     toast('تم تسجيل الخروج');
@@ -408,6 +408,31 @@ async function handleLogin(e) {
   }
 }
 
+async function handleSignup(e) {
+  e.preventDefault();
+  const err = $('#signupError');
+  err.hidden = true;
+  try {
+    const result = await DaleeliDB.signup(
+      $('#signupName').value, $('#signupEmail').value, $('#signupPassword').value
+    );
+    if (result.needsConfirmation) {
+      toast('تم إنشاء حسابك. أكّد بريدك من رسالة التأكيد، وبعدين سجل دخول.');
+      $('#signupForm').reset();
+      $('#loginForm').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    currentUser = result.user;
+    renderHeader();
+    toast(`أهلاً ${currentUser.name}، سجّل طرمبتك وحتنتظر موافقة الأدمن`);
+    await refreshStations().catch(() => {});
+    location.hash = currentUser.role === 'admin' ? '#/admin' : '#/owner';
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
+}
+
 /* ---------- لوحة صاحب الطرمبة ---------- */
 async function renderOwner() {
   if (!currentUser) { location.hash = '#/login'; return; }
@@ -523,8 +548,12 @@ async function handleOwnerStation(e) {
     };
     const editingId = $('#ownStationId').value;
     if (editingId) {
+      const mine = await DaleeliDB.getOwnerStations(currentUser);
+      const before = mine.find((x) => x.id === editingId);
       await DaleeliDB.updateStation(currentUser, editingId, {
-        ...fields, photo: uploaded || undefined
+        ...fields,
+        photo: uploaded || undefined,
+        approvalStatus: before && before.approvalStatus === 'rejected' ? 'pending' : undefined
       });
       toast('تم حفظ تعديل الطرمبة');
     } else {
@@ -812,10 +841,10 @@ async function route() {
     showView('login');
   } else if (hash === '#/owner') {
     showView('owner');
-    await renderOwner();
+    await renderOwner().catch((ex) => toast(ex.message));
   } else if (hash === '#/admin') {
     showView('admin');
-    await renderAdmin();
+    await renderAdmin().catch((ex) => toast(ex.message));
   } else {
     showView('home');
     renderHome();
@@ -892,6 +921,7 @@ function init() {
     }
   });
   $('#loginForm').addEventListener('submit', handleLogin);
+  $('#signupForm').addEventListener('submit', handleSignup);
   $('#adsForm').addEventListener('submit', handleAddAd);
   initAdCarousel();
   $('#addStationForm').addEventListener('submit', handleAddStation);
@@ -912,10 +942,17 @@ function init() {
 
   window.addEventListener('hashchange', route);
   $('#homeRecent').innerHTML = '<div class="skeleton" aria-label="جاري التحميل"><div class="skeleton-card"></div><div class="skeleton-card"></div></div>';
-  Promise.all([refreshStations(), refreshAds()])
+  DaleeliDB.restoreSession()
+    .then((user) => { currentUser = user; renderHeader(); })
+    .catch(() => { currentUser = null; renderHeader(); })
+    .then(() => Promise.all([refreshStations(), refreshAds()]))
     .then(route)
-    .catch(() => {
-      $('#homeRecent').innerHTML = '<p class="empty-state">حصلت مشكلة في تحميل البيانات. حدّث الصفحة وجرّب تاني.</p>';
+    .catch((ex) => {
+      allStations = []; allAds = [];
+      renderHeroStats(); renderHome(); renderStations(); renderAds();
+      $('#homeRecent').innerHTML =
+        '<p class="empty-state">' + escapeHTML(ex.message) + '</p>';
+      $('#homeEmpty').hidden = true;
       route();
     });
 }
