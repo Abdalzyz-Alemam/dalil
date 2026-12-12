@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>دليلي | Daleeli — دليل طرمبات الوقود في القضارف</title>
+  <meta name="description" content="حالة طرمبات الوقود في القضارف: بنزين وجازولين، متوفر أو زحمة أو مغلقة، على قائمة وخريطة.">
+  <meta name="theme-color" content="#10243e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="دليلي">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <a class="brand" href="#/" aria-label="دليلي — الرئيسية">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1 1 14 0c0 5.4-7 11-7 11z"/><path d="M12 12.6c.9-1.2 1.6-2.2 1.6-3.1a1.6 1.6 0 1 0-3.2 0c0 .9.7 1.9 1.6 3.1z" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <span class="brand-text">دليلي<small>طرمبات القضارف</small></span>
+      </a>
+      <div class="header-actions">
+        <button id="installBtn" class="btn btn-quiet btn-sm" type="button" hidden>ثبّت التطبيق</button>
+        <span id="headerUser"></span>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" class="app-main">
+
+    <!-- ===== الرئيسية ===== -->
+    <section id="view-home" class="view">
+      <!-- بانر إعلاني منزلق: أول شريحة دائماً «مكان إعلانك هنا» -->
+      <div id="adBanner" class="ad-banner" role="region" aria-roledescription="عارض إعلانات" aria-label="إعلانات">
+        <div class="ad-viewport">
+          <div id="adTrack" class="ad-track"></div>
+        </div>
+        <div id="adDots" class="ad-dots" role="tablist" aria-label="شرائح الإعلانات"></div>
+      </div>
+
+      <div class="home-intro">
+        <h1>وين الوقود متوفر في القضارف؟</h1>
+        <p>حالة الطرمبات قبل ما تتحرك: بنزين وجازولين، وآخر وقت اتحدثت فيه الحالة.</p>
+        <form id="homeSearchForm" class="home-search" role="search">
+          <label class="sr-only" for="homeSearchInput">ابحث باسم الطرمبة أو الحي</label>
+          <input id="homeSearchInput" type="search" placeholder="اسم الطرمبة أو الحي" autocomplete="off">
+          <button class="btn btn-primary" type="submit">بحث</button>
+        </form>
+        <div class="home-stats" id="heroStats" aria-live="polite"></div>
+      </div>
+
+      <div id="featuredSection" hidden>
+        <div class="section-head">
+          <h2>طرمبات مميزة</h2>
+          <span class="ad-note">مساحة إعلانية</span>
+        </div>
+        <div id="homeFeatured" class="featured-list"></div>
+      </div>
+
+      <div class="section-head">
+        <h2>فيها وقود متوفر هسع</h2>
+        <a href="#/stations">كل الطرمبات</a>
+      </div>
+      <div id="homeAvailable" class="station-list"></div>
+      <p id="homeEmpty" class="empty-state" hidden>ما في طرمبة مسجلة فيها وقود متوفر هسع. شوف القائمة الكاملة، يمكن في زحمة لكن الوقود موجود.</p>
+
+      <p class="demo-note">البيانات المعروضة تجريبية للعرض. الحالات الحقيقية حتتحدث من أصحاب الطرمبات بعد ربط قاعدة البيانات.</p>
+    </section>
+
+    <!-- ===== الخريطة ===== -->
+    <section id="view-map" class="view" hidden>
+      <div class="section-head">
+        <h1 class="page-title">خريطة الطرمبات</h1>
+        <button id="locateBtn" class="btn btn-outline btn-sm" type="button">موقعي الحالي</button>
+      </div>
+      <ul class="legend" aria-label="معاني ألوان العلامات">
+        <li><span class="dot dot-available"></span>متوفر</li>
+        <li><span class="dot dot-crowded"></span>زحمة</li>
+        <li><span class="dot dot-long_queue"></span>صف طويل</li>
+        <li><span class="dot dot-unavailable"></span>غير متوفر</li>
+        <li><span class="dot dot-closed"></span>مغلقة</li>
+      </ul>
+      <div class="map-wrap">
+        <div id="map" aria-label="خريطة طرمبات القضارف"></div>
+      </div>
+      <p class="demo-note">اضغط على علامة أي طرمبة عشان تشوف حالة البنزين والجازولين فيها.</p>
+    </section>
+
+    <!-- ===== الطرمبات ===== -->
+    <section id="view-stations" class="view" hidden>
+      <h1 class="page-title">طرمبات القضارف</h1>
+      <div class="filters" role="search">
+        <label class="field field-grow">
+          <span>بحث</span>
+          <input id="searchInput" type="search" placeholder="اسم الطرمبة أو الحي" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>الحي</span>
+          <select id="neighborhoodFilter"><option value="">كل الأحياء</option></select>
+        </label>
+        <label class="field">
+          <span>نوع الوقود</span>
+          <select id="fuelFilter">
+            <option value="">الكل</option>
+            <option value="petrol">بنزين</option>
+            <option value="diesel">جازولين</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>الحالة</span>
+          <select id="statusFilter">
+            <option value="">كل الحالات</option>
+            <option value="available">متوفر</option>
+            <option value="crowded">زحمة</option>
+            <option value="long_queue">صف طويل</option>
+            <option value="unavailable">غير متوفر</option>
+            <option value="closed">مغلقة</option>
+          </select>
+        </label>
+      </div>
+
+      <h2 id="resultsHeading" class="results-heading"></h2>
+      <div id="stationList" class="station-list"></div>
+      <p id="emptyState" class="empty-state" hidden>ما في طرمبات مطابقة لبحثك. غيّر الفلاتر وجرّب تاني.</p>
+    </section>
+
+    <!-- ===== عن دليلي ===== -->
+    <section id="view-about" class="view view-text" hidden>
+      <h1 class="page-title">عن دليلي</h1>
+      <p>دليلي دليل صغير لطرمبات الوقود في مدينة القضارف. فكرته بسيطة: قبل ما تطلع وتدور من طرمبة لطرمبة، تشوف من تلفونك وين البنزين أو الجازولين متوفر، ووين الزحمة والصف الطويل.</p>
+      <h2>الحالات بتتحدث كيف؟</h2>
+      <p>كل طرمبة عندها صاحب مسؤول عنها، وهو البيحدّث حالتها: متوفر، زحمة، صف طويل، غير متوفر، أو مغلقة. وجنب كل حالة بيظهر آخر وقت اتحدثت فيه، عشان تعرف المعلومة جديدة ولا قديمة.</p>
+      <h2>منو البيدير الدليل؟</h2>
+      <p>إدارة دليلي بتضيف الطرمبات وبتربط كل طرمبة بصاحبها. الزائر ما محتاج حساب، الدليل مفتوح للكل.</p>
+      <h2>ملحوظة عن البيانات</h2>
+      <p>النسخة البتشوفها هسع فيها بيانات تجريبية للعرض والتجربة. لما تتربط قاعدة البيانات وتتسجل الطرمبات الحقيقية في القضارف، الحالات حتكون من أصحاب الطرمبات نفسهم.</p>
+      <p class="about-sign">دليلي من Ezoo-Tech، اتعمل في القضارف ولأهل القضارف.</p>
+    </section>
+
+    <!-- ===== تفاصيل طرمبة ===== -->
+    <section id="view-station" class="view" hidden>
+      <a class="back-link" href="#/stations">رجوع للطرمبات</a>
+      <div id="stationDetails"></div>
+    </section>
+
+    <!-- ===== تسجيل الدخول (رابط منفصل #/login، ما بيظهر للزوار) ===== -->
+    <section id="view-login" class="view view-narrow" hidden>
+      <div class="card auth-card">
+        <h1>تسجيل الدخول</h1>
+        <p class="muted">للأدمن وأصحاب الطرمبات فقط. الزوار يشوفوا الدليل من غير حساب.</p>
+        <form id="loginForm">
+          <label class="field">
+            <span>البريد الإلكتروني</span>
+            <input id="loginEmail" type="email" required autocomplete="username" dir="ltr" placeholder="name@daleeli.demo">
+          </label>
+          <label class="field">
+            <span>كلمة المرور</span>
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="كلمة المرور">
+          </label>
+          <p id="loginError" class="form-error" hidden></p>
+          <button class="btn btn-primary btn-block" type="submit">دخول</button>
+        </form>
+        <div class="demo-accounts">
+          <p><strong>حسابات تجريبية</strong></p>
+          <p>الأدمن: <code dir="ltr">admin@daleeli.demo</code> / <code dir="ltr">admin123</code></p>
+          <p>صاحب طرمبة: <code dir="ltr">owner1@daleeli.demo</code> / <code dir="ltr">owner123</code></p>
+          <p class="muted">بيانات عرض فقط، ما حماية حقيقية. الحماية الفعلية مع Supabase Auth.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== لوحة صاحب الطرمبة ===== -->
+    <section id="view-owner" class="view" hidden>
+      <h1 class="page-title">لوحة صاحب الطرمبة</h1>
+      <p class="muted">حدّث حالة طرمبتك بضغطة واحدة، والحالة بتظهر للناس طوالي.</p>
+      <div id="ownerStations"></div>
+    </section>
+
+    <!-- ===== لوحة الأدمن ===== -->
+    <section id="view-admin" class="view" hidden>
+      <h1 class="page-title">لوحة الأدمن</h1>
+      <div id="adminStats" class="stats-grid"></div>
+
+      <div class="admin-grid">
+        <form id="addStationForm" class="card form-card">
+          <h2>إضافة طرمبة جديدة</h2>
+          <label class="field"><span>اسم الطرمبة</span>
+            <input id="stName" type="text" required placeholder="مثال: طرمبة النور">
+          </label>
+          <label class="field"><span>الحي</span>
+            <input id="stNeighborhood" type="text" required placeholder="مثال: حي النصر" list="neighborhoodList">
+            <datalist id="neighborhoodList"></datalist>
+          </label>
+          <div class="field-row">
+            <label class="field"><span>خط العرض</span>
+              <input id="stLat" type="number" step="any" required dir="ltr" placeholder="14.0333">
+            </label>
+            <label class="field"><span>خط الطول</span>
+              <input id="stLng" type="number" step="any" required dir="ltr" placeholder="35.3833">
+            </label>
+          </div>
+          <button id="pickOnMapBtn" class="btn btn-outline btn-sm" type="button">اختر الموقع من الخريطة</button>
+          <div id="pickMapWrap" class="pick-map-wrap" hidden><div id="pickMap"></div></div>
+          <label class="field"><span>صاحب الطرمبة</span>
+            <select id="stOwner"></select>
+          </label>
+          <div class="field-row">
+            <label class="field"><span>حالة البنزين</span>
+              <select id="stPetrolStatus"></select>
+            </label>
+            <label class="field"><span>حالة الجازولين</span>
+              <select id="stDieselStatus"></select>
+            </label>
+          </div>
+          <label class="field"><span>صورة الطرمبة (اختياري)</span>
+            <input id="stPhotoFile" type="file" accept="image/*">
+          </label>
+          <label class="field"><span>أو رابط صورة</span>
+            <input id="stPhotoUrl" type="url" dir="ltr" placeholder="https://example.com/photo.jpg">
+          </label>
+          <label class="check-field">
+            <input id="stFeatured" type="checkbox">
+            <span>طرمبة مميزة (إعلان مدفوع)</span>
+          </label>
+          <label class="field"><span>التمييز ينتهي في (اختياري)</span>
+            <input id="stFeaturedUntil" type="date">
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">إضافة الطرمبة</button>
+        </form>
+
+        <form id="addOwnerForm" class="card form-card">
+          <h2>إنشاء حساب صاحب طرمبة</h2>
+          <label class="field"><span>الاسم</span>
+            <input id="owName" type="text" required placeholder="اسم صاحب الطرمبة">
+          </label>
+          <label class="field"><span>البريد الإلكتروني</span>
+            <input id="owEmail" type="email" required dir="ltr" placeholder="owner@daleeli.demo">
+          </label>
+          <label class="field"><span>كلمة المرور</span>
+            <input id="owPassword" type="text" required placeholder="كلمة مرور مؤقتة">
+          </label>
+          <button class="btn btn-primary btn-block" type="submit">إنشاء الحساب</button>
+          <h3 class="sub-title">أصحاب الطرمبات</h3>
+          <ul id="ownersList" class="simple-list"></ul>
+        </form>
+      </div>
+
+      <form id="marketingForm" class="card form-card">
+        <h2>صورة الطرمبة والتمييز الإعلاني</h2>
+        <p class="muted">الطرمبة المميزة بتظهر في قسم «طرمبات مميزة» في الرئيسية وأول القائمة، بشارة «مميزة». ده المكان الإعلاني القابل للبيع لأصحاب الطرمبات.</p>
+        <label class="field"><span>الطرمبة</span>
+          <select id="mkStation"></select>
+        </label>
+        <img id="mkPreview" class="mk-preview" alt="معاينة صورة الطرمبة المختارة">
+        <label class="field"><span>رفع صورة جديدة</span>
+          <input id="mkPhotoFile" type="file" accept="image/*">
+        </label>
+        <label class="field"><span>أو رابط صورة (اتركه فاضي للصورة الحالية، واكتب «افتراضية» لحذف الصورة)</span>
+          <input id="mkPhotoUrl" type="text" dir="ltr" placeholder="https://example.com/photo.jpg">
+        </label>
+        <label class="check-field">
+          <input id="mkFeatured" type="checkbox">
+          <span>مميزة (إعلان مدفوع)</span>
+        </label>
+        <label class="field"><span>التمييز ينتهي في (اختياري)</span>
+          <input id="mkFeaturedUntil" type="date">
+        </label>
+        <button class="btn btn-primary btn-block" type="submit">حفظ الصورة والتمييز</button>
+      </form>
+
+      <form id="adsForm" class="card form-card">
+        <h2>إعلانات البانر</h2>
+        <p class="muted">البانر المنزلق أعلى الرئيسية. أول شريحة دائماً «مكان إعلانك هنا» بزر حجز واتساب، وبعدها إعلاناتك النشطة. الإعلان المنتهي بيختفي من البانر براه.</p>
+        <label class="field"><span>عنوان الإعلان</span>
+          <input id="adTitle" type="text" required placeholder="مثال: زيوت وخدمات سيارات — حي النصر">
+        </label>
+        <label class="field"><span>صورة الإعلان (اختياري، عريضة أفضل)</span>
+          <input id="adPhotoFile" type="file" accept="image/*">
+        </label>
+        <label class="field"><span>أو رابط صورة</span>
+          <input id="adPhotoUrl" type="url" dir="ltr" placeholder="https://example.com/ad.jpg">
+        </label>
+        <label class="field"><span>عند الضغط يفتح: رابط أو رقم واتساب (اختياري)</span>
+          <input id="adLink" type="text" dir="ltr" placeholder="https://… أو 2499xxxxxxxx">
+        </label>
+        <label class="field"><span>الإعلان ينتهي في (اختياري)</span>
+          <input id="adExpiresAt" type="date">
+        </label>
+        <button class="btn btn-primary btn-block" type="submit">إضافة الإعلان</button>
+        <h3 class="sub-title">الإعلانات الحالية</h3>
+        <div id="adminAds"></div>
+      </form>
+
+      <div class="card form-card">
+        <h2>إدارة الطرمبات</h2>
+        <div id="adminStations"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>دليلي — دليل طرمبات الوقود في القضارف · Ezoo-Tech</p>
+  </footer>
+
+  <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+    <a href="#/" data-nav="home">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg></span>
+      <span>الرئيسية</span>
+    </a>
+    <a href="#/map" data-nav="map">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg></span>
+      <span>الخريطة</span>
+    </a>
+    <a href="#/stations" data-nav="stations">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h14"/><path d="M15 9h2a2 2 0 0 1 2 2v5a2 2 0 0 0 4 0V9.8a2 2 0 0 0-.6-1.4L20 6"/><path d="M8 7h4v4H8z"/></svg></span>
+      <span>الطرمبات</span>
+    </a>
+    <a href="#/about" data-nav="about">
+      <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg></span>
+      <span>عن دليلي</span>
+    </a>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
